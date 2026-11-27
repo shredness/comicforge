@@ -6,6 +6,7 @@
 services:
   comicforge:
     image: ghcr.io/${GHCR_OWNER:-shredness}/comicforge:latest
+    container_name: comicforge
     user: "${PUID:-99}:${PGID:-100}"      # OMV: nobody:users
     read_only: true
     cap_drop: [ALL]
