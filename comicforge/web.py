@@ -259,7 +259,7 @@ def make_handler(manager, password, library):
     return Handler
 
 
-def serve(host="0.0.0.0", port=8080, library=None):
+def serve(host="0.0.0.0", port=26642, library=None):
     library = os.path.realpath(library or os.environ.get("COMICFORGE_LIBRARY") or "/data")
     if not os.path.isdir(library):
         raise SystemExit(f"error: library folder {library} does not exist")

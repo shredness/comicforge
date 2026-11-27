@@ -1,4 +1,4 @@
-# Runs the web UI (port 8080). CLI still works alongside it:
+# Runs the web UI (port 26642). CLI still works alongside it:
 #   docker compose run --rm comicforge convert /data --run
 # Every command that changes files is a dry run until --run is added; the UI
 # does the same (dry run unless "Apply changes" is ticked).
@@ -33,11 +33,11 @@ services:
     #   - metron_api_token
     ports:
       # Bind to a LAN address or put it behind your reverse proxy. Plain HTTP + Basic auth.
-      - "${UI_BIND:-127.0.0.1}:${UI_PORT:-8080}:8080"
-    command: ["serve"]
+      - "${UI_BIND:-127.0.0.1}:${UI_PORT:-26642}:26642"
+    command: ["serve", "--port", "26642"]
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:26642/healthz', timeout=3)"]
       interval: 30s
       timeout: 5s
       retries: 3

@@ -232,7 +232,7 @@ def main(argv=None):
 
     s = sub.add_parser("serve", help="run the web UI (needs COMICFORGE_UI_PASSWORD)")
     s.add_argument("--host", default="0.0.0.0")
-    s.add_argument("--port", type=int, default=8080)
+    s.add_argument("--port", type=int, default=26642)
     s.add_argument("--library", help="library folder (default: $COMICFORGE_LIBRARY or /data)")
     s.set_defaults(fn=_cmd_serve)
 
