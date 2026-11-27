@@ -368,10 +368,14 @@ def _row_for(conn, volume_id, number):
     return _only_issue(conn, volume_id) if number in (None, "") else get_issue(conn, volume_id, number)
 
 
-def _pick(conn, exact, number, year):
+def _pick(conn, exact, number, year, start_year=None):
     """One volume out of the exact-name candidates, or None when it cannot be decided."""
     if len(exact) == 1:
         return exact[0]
+    if start_year:                      # a folder year is normally the volume's start year
+        by_folder = [c for c in exact if c["start_year"] == start_year]
+        if len(by_folder) == 1:
+            return by_folder[0]
     if year:
         by_start = [c for c in exact if c["year_match"]]
         if len(by_start) == 1:
@@ -383,7 +387,7 @@ def _pick(conn, exact, number, year):
     return None
 
 
-def match(series, number, year=None, volume_id=None, conn=None):
+def match(series, number, year=None, volume_id=None, conn=None, start_year=None):
     """Find one issue. Returns a dict with status and, when matched, ComicInfo fields.
 
     status: matched | ambiguous | no-volume | no-issue. A series name alone never
@@ -411,7 +415,7 @@ def match(series, number, year=None, volume_id=None, conn=None):
                     return {"status": "no-issue", "volume": exact[0], "candidates": exact[:10],
                             "detail": "no issue number and the series is not a one-shot"}
                 exact = single
-            chosen = _pick(conn, exact, number, year)
+            chosen = _pick(conn, exact, number, year, start_year)
             if chosen is None:
                 return {"status": "ambiguous", "candidates": exact[:10]}
         row = _row_for(conn, chosen["id"], number)

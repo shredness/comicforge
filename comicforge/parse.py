@@ -9,6 +9,7 @@ decimal and lettered numbers ("12.1", "12AU"). Folders fill gaps: a file named
 Folders whose names start with an underscore are containers (publisher, misc) in
 this library layout, never series, and are never skipped.
 """
+import json
 import os
 import re
 from dataclasses import dataclass, field
@@ -26,6 +27,9 @@ _NUM = re.compile(r"^#?(\d{1,4}(?:\.\d{1,2})?)([A-Za-z]{0,3})$")
 _FOLDER_YEAR_PREFIX = re.compile(r"^((?:19|20)\d{2})\s*[-_. ]\s*(.+)$")
 _FOLDER_YEAR_SUFFIX = re.compile(r"^(.+?)\s*[\(\[]((?:19|20)\d{2})[\)\]]$")
 _LEADING_WORD = {"no", "no.", "nr", "issue", "iss", "iss.", "#"}
+FORMAT_WORDS = {"tpb", "gn", "hc", "ogn", "sc"}      # edition labels, not part of the ComicVine name
+_BARE_YEAR = re.compile(r"^(?:19|20)\d{2}$")
+_CV_ID = re.compile(r"4050-(\d+)")
 
 
 @dataclass
@@ -36,6 +40,8 @@ class Parsed:
     volume: int = None
     title: str = ""
     count: int = None
+    alts: list = field(default_factory=list)   # fallback series names ("A - B" -> "A")
+    folder_year: int = None     # year from a folder name; usually the volume's start year
     series_from: str = ""       # file | folder
     year_from: str = ""         # file | folder
     confidence: str = "none"    # high | medium | low | none
@@ -122,6 +128,8 @@ def parse_name(name):
                 continue                                # 1930+ four-digit tokens are years, not issues
             idx = i
             break
+    if idx == 0 and len(tokens) > 1:
+        idx = None              # "24 Panels": a leading number belongs to the name
     if idx is not None:
         mm = _NUM.match(tokens[idx])
         p.number = _norm_num(mm.group(1), mm.group(2))
@@ -147,6 +155,15 @@ def _norm_num(digits, suffix):
 
 
 def _finish_series(p):
+    toks = p.series.split()
+    while len(toks) > 1 and toks[-1].lower().strip(".") in FORMAT_WORDS:
+        toks.pop()
+        p.notes.append("dropped edition word")
+    p.series = " ".join(toks)
+    for sep in (" - ", ": "):
+        head = p.series.split(sep)[0].strip()
+        if sep in p.series and head and head not in p.alts:
+            p.alts.append(head)
     if p.series.lower() in GENERIC:
         p.notes.append(f"generic series word {p.series!r}")
         p.series = ""
@@ -155,22 +172,81 @@ def _finish_series(p):
 
 
 def folder_hint(path):
-    """(series, year) from the nearest non-container folder above path, else ('', None)."""
+    """(series, year) from the folders above path, nearest first.
+
+    A bare-year folder ("Monstress/2015/") gives the year and the series comes from
+    the folder above it. "2025 Binary" and "Binary (2025)" give both. Folders starting
+    with an underscore are containers (publisher, creator, misc): the search stops there.
+    """
+    series, year = "", None
     d = os.path.dirname(path)
-    while d and d not in (os.sep, os.path.dirname(d)):
+    while d and d != os.path.dirname(d):
         name = os.path.basename(d)
-        if name and not name.startswith("_"):
+        if not name or name.startswith("_"):
+            break
+        if _BARE_YEAR.match(name):
+            year = year or int(name)
+        else:
             m = _FOLDER_YEAR_PREFIX.match(name)
             if m:
-                return _clean(m.group(2)), int(m.group(1))
+                return _clean(m.group(2)), year or int(m.group(1))
             m = _FOLDER_YEAR_SUFFIX.match(name)
             if m:
-                return _clean(m.group(1)), int(m.group(2))
-            return _clean(name), None
-        if name.startswith("_"):
-            break                      # reached a publisher/misc container
+                return _clean(m.group(1)), year or int(m.group(2))
+            return _clean(name), year
         d = os.path.dirname(d)
-    return "", None
+    return series, year
+
+
+def _read_hint(folder):
+    """ComicVine volume id (and Metron series id) written into one folder by Mylar/CLU."""
+    cv = metron = None
+    conflict = False
+    try:
+        with open(os.path.join(folder, "cvinfo"), encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        m = _CV_ID.search(text)
+        cv = int(m.group(1)) if m else None
+        m = re.search(r"^\s*series_id\s*:\s*(\d+)", text, re.M)
+        metron = int(m.group(1)) if m else None
+    except OSError:
+        pass
+    try:
+        with open(os.path.join(folder, "series.json"), encoding="utf-8") as f:
+            md = (json.load(f) or {}).get("metadata") or {}
+        jid = str(md.get("comicid") or "").strip()
+        jid = int(jid) if jid.isdigit() else None
+        if cv and jid and cv != jid:
+            conflict = True
+        cv = cv or jid
+        mid = str(md.get("metron_id") or "").strip()
+        metron = metron or (int(mid) if mid.isdigit() else None)
+    except (OSError, ValueError, AttributeError):
+        pass
+    return {"cv": cv, "metron": metron, "conflict": conflict}
+
+
+def volume_hint(path, cache=None):
+    """Nearest folder above path with a cvinfo/series.json that names a ComicVine volume.
+
+    The search stops at the first underscore folder: a cvinfo sitting in ___Misc or in a
+    publisher/creator container describes none of the series beneath it.
+    """
+    d = os.path.dirname(path)
+    while d and d != os.path.dirname(d):
+        name = os.path.basename(d)
+        if not name or name.startswith("_"):
+            break
+        if cache is not None and d in cache:
+            hint = cache[d]
+        else:
+            hint = _read_hint(d)
+            if cache is not None:
+                cache[d] = hint
+        if hint["cv"] or hint["conflict"]:
+            return dict(hint, folder=d)
+        d = os.path.dirname(d)
+    return {"cv": None, "metron": None, "conflict": False, "folder": ""}
 
 
 def parse_path(path):
@@ -179,6 +255,7 @@ def parse_path(path):
     fseries, fyear = folder_hint(path)
     if not p.series and fseries:
         p.series, p.series_from = fseries, "folder"
+    p.folder_year = fyear
     if p.year is None and fyear:
         p.year, p.year_from = fyear, "folder"
     if not p.series:

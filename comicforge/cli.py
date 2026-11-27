@@ -125,6 +125,7 @@ def _cmd_tag_library(a):
         print(f"error: {e}", file=sys.stderr)
         return 1
     rows, counts = [], {}
+    hint_cache = {}
 
     def record(path, status, p=None, res=None, detail=""):
         counts[status] = counts.get(status, 0) + 1
@@ -151,7 +152,24 @@ def _cmd_tag_library(a):
             if p.confidence == "none":
                 record(path, "unparsed", p, detail="no series name found")
                 continue
-            res = cvdb.match(p.series, p.number, year=p.year, conn=conn)
+            hint = parse.volume_hint(path, hint_cache)
+            if hint["conflict"]:
+                record(path, "hint-conflict", p, detail="cvinfo and series.json name different volumes")
+                continue
+            if hint["cv"]:
+                res = cvdb.match(p.series, p.number, year=p.year, volume_id=hint["cv"], conn=conn)
+                vol = res.get("volume") or {}
+                if (res["status"] == "matched" and p.series_from == "file"
+                        and not set(cvdb.tokens(p.series)) & set(cvdb.tokens(vol.get("name", "")))):
+                    record(path, "volume-mismatch", p, res,
+                           f"cvinfo says volume {hint['cv']} ({vol.get('name')}) but the filename says {p.series!r}")
+                    continue
+            else:
+                res = None
+                for name in [p.series] + p.alts:
+                    res = cvdb.match(name, p.number, year=p.year, conn=conn, start_year=p.folder_year)
+                    if res["status"] in ("matched", "ambiguous"):
+                        break
             if res["status"] != "matched":
                 cands = "; ".join(f"{c['id']}:{c['name']} ({c['start_year']})"
                                   for c in res.get("candidates", [])[:3])

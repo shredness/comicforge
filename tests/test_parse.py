@@ -169,3 +169,117 @@ def test_parse_command_lists_and_counts(tmp_path, capsys):
     cap = capsys.readouterr()
     assert "Maus" in cap.out and "Binary 001" not in cap.out
     assert '"high"' in cap.err
+
+
+# ---- real names from the library -------------------------------------------
+
+@pytest.mark.parametrize("name,series,number,year", [
+    ("24 Panels (2018) (Digital) (DR & Quinch-Empire).cbr", "24 Panels", None, 2018),
+    ("Apocalypse Al Vol 1 TPB (2014) (Digital) (DR & Quinch-Empire).cbr", "Apocalypse Al", None, 2014),
+    ("Dancer (2012) TPB (Zone-Empire).cbr", "Dancer", None, 2012),
+    ("America's Got Powers TPB (2014) (Digital) (DR & Quinch-Empire).cbr", "America's Got Powers", None, 2014),
+    ("Economix GN (2012) (Digital) (Vee-Empire).cbz", "Economix", None, 2012),
+    ("Astronauts In Trouble 010(2016)(Digital)(TLK-EMPIRE-HD).cbr", "Astronauts In Trouble", "10", 2016),
+    ("Infinite Vacation 03 (of 05) (2011) (digital-Empire).cbz", "Infinite Vacation", "3", 2011),
+    ("After the Cape 01 (of 03) [Image] (2007) (Digital) (G85-Empire).cbr", "After the Cape", "1", 2007),
+    ("Neonomicon 01 (of 04) (2010) (2 covers) (Minutemen-DTermined).cbz", "Neonomicon", "1", 2010),
+    ("Our Love is Real 001 (2011) (1650px) (Empire-Zone).cbz", "Our Love is Real", "1", 2011),
+    ("Fashion Beast 010 (of 10) (2013) (Minutemen-Resin).cbz", "Fashion Beast", "10", 2013),
+    ("Promethea 032 (Number Order).cbz", "Promethea", "32", None),
+    ("Monstress 063 (2026) (Series) (Image Comics) (Digital) (LeDuch-DCP).cbz", "Monstress", "63", 2026),
+])
+def test_real_library_names(name, series, number, year):
+    p = parse.parse_name(name)
+    assert (p.series, p.number, p.year) == (series, number, year), p
+
+
+def test_subtitle_alternative_offered():
+    p = parse.parse_name("Blue Estate - The Graphic Novel (2014) (digital) (Son of Ultron-Empire).cbr")
+    assert p.series == "Blue Estate - The Graphic Novel" and p.alts == ["Blue Estate"]
+
+
+def test_bare_year_folder_is_a_year_hint_not_a_series():
+    assert parse.folder_hint("/data/__Image/Monstress/2015/x.cbz") == ("Monstress", 2015)
+    assert parse.folder_hint("/data/__Image/Lady Mechanika/2026 The Mechanical Menagerie/x.cbz") == \
+        ("The Mechanical Menagerie", 2026)
+    p = parse.parse_path("/data/__Image/Monstress/2015/Monstress 063 (2026) (Digital).cbz")
+    assert (p.series, p.number, p.year, p.folder_year) == ("Monstress", "63", 2026, 2015)
+
+
+# ---- cvinfo / series.json hints ---------------------------------------------
+
+def write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+
+
+def test_cvinfo_and_series_json_supply_volume_ids(tmp_path):
+    root = tmp_path / "lib"
+    write(root / "_Alan Moore/Unearthing/cvinfo", "https://comicvine.gamespot.com/unearthing/4050-93080/\n")
+    write(root / "_Alan Moore/Miracleman/2022 The Silver Age/cvinfo",
+          "https://comicvine.gamespot.com/miracleman-the-silver-age/4050-145578/\nseries_id: 6833\n")
+    write(root / "_Alan Moore/Promethea/series.json", '{"metadata": {"comicid": "777", "metron_id": 55}}')
+    f = lambda rel: str(root / rel)  # noqa: E731
+    assert parse.volume_hint(f("_Alan Moore/Unearthing/Unearthing.cbz"))["cv"] == 93080
+    h = parse.volume_hint(f("_Alan Moore/Miracleman/2022 The Silver Age/x.cbz"))
+    assert (h["cv"], h["metron"]) == (145578, 6833)
+    h = parse.volume_hint(f("_Alan Moore/Promethea/Promethea 001.cbz"))
+    assert (h["cv"], h["metron"]) == (777, 55)
+    # a sibling or parent folder never inherits another series' hint
+    assert parse.volume_hint(f("_Alan Moore/Miracleman/1990 The Golden Age/x.cbz"))["cv"] is None
+
+
+def test_cvinfo_in_a_container_folder_is_ignored(tmp_path):
+    root = tmp_path / "lib"
+    write(root / "___Misc/cvinfo", "https://comicvine.gamespot.com/volume/4050-58025/\nstart_year: 1994\n")
+    write(root / "___Misc/Akira/cvinfo", "https://comicvine.gamespot.com/akira/4050-111/\n")
+    assert parse.volume_hint(str(root / "___Misc/Maus.cbz"))["cv"] is None
+    assert parse.volume_hint(str(root / "___Misc/Akira/Akira 01.cbz"))["cv"] == 111
+
+
+def test_disagreeing_cvinfo_and_series_json_is_a_conflict(tmp_path):
+    d = tmp_path / "lib/Series"
+    write(d / "cvinfo", "https://comicvine.gamespot.com/x/4050-1/")
+    write(d / "series.json", '{"metadata": {"comicid": 2}}')
+    assert parse.volume_hint(str(d / "a.cbz"))["conflict"] is True
+
+
+def test_tag_library_uses_cvinfo_over_name_guessing(db, tmp_path):
+    root = tmp_path / "lib"
+    # "Binary" is exact-unique here, but the filename is useless: the hint carries it.
+    make = lambda rel: (root / rel).parent.mkdir(parents=True, exist_ok=True) or \
+        zipfile.ZipFile(root / rel, "w").writestr("0.jpg", b"x")  # noqa: E731
+    write(root / "__Image/Weird Folder/cvinfo", "https://comicvine.gamespot.com/binary/4050-10/\n")
+    make("__Image/Weird Folder/Binary - 002 (2025).cbz")
+    # hint disagrees with the filename's series -> refuse rather than mis-tag
+    write(root / "__Image/Other/cvinfo", "https://comicvine.gamespot.com/binary/4050-10/\n")
+    make("__Image/Other/Totally Different Series 001.cbz")
+    # a cvinfo in a container folder must not tag everything beneath it
+    write(root / "___Misc/cvinfo", "https://comicvine.gamespot.com/volume/4050-10/\n")
+    make("___Misc/Maus.cbz")
+    assert cli.main(["tag-library", str(root), "--run"]) == 0
+    ok = comicinfo.read_comicinfo(str(root / "__Image/Weird Folder/Binary - 002 (2025).cbz"))
+    assert ok["Series"] == "Binary" and ok["Number"] == "2"
+    assert not comicinfo.has_comicinfo(str(root / "__Image/Other/Totally Different Series 001.cbz"))
+    maus = comicinfo.read_comicinfo(str(root / "___Misc/Maus.cbz"))
+    assert maus["Series"] == "Maus"                    # matched by its own name, not by ___Misc/cvinfo
+
+
+def test_folder_start_year_disambiguates_same_named_volumes(db, tmp_path):
+    root = tmp_path / "lib"
+    p = root / "__DC/Batman/2016/Batman 001 (2016).cbz"
+    p.parent.mkdir(parents=True)
+    with zipfile.ZipFile(p, "w") as zf:
+        zf.writestr("0.jpg", b"x")
+    assert cli.main(["tag-library", str(root), "--run"]) == 0
+    assert comicinfo.read_comicinfo(str(p))["Volume"] == "2016"
+
+
+def test_subtitle_alt_is_tried_when_full_name_has_no_volume(db, tmp_path):
+    root = tmp_path / "lib"
+    p = root / "__Image/Binary - The Graphic Novel 001 (2025).cbz"
+    p.parent.mkdir(parents=True)
+    with zipfile.ZipFile(p, "w") as zf:
+        zf.writestr("0.jpg", b"x")
+    assert cli.main(["tag-library", str(root), "--run"]) == 0
+    assert comicinfo.read_comicinfo(str(p))["Series"] == "Binary"
