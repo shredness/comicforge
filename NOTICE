@@ -1,0 +1,5 @@
+comicforge is derived in part from Comic Library Utilities (CLU),
+https://github.com/allaboutduncan/clu-comics, licensed GPL-3.0.
+Adapted logic: RAR/7z signature sniffing, all-or-nothing extraction ladder,
+zip assembly on local storage, ComicInfo.xml generation, underscore-folder rule.
+This package is licensed GPL-3.0 (see LICENSE). Private use.

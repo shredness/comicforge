@@ -1,0 +1,164 @@
+import os
+import zipfile
+
+import pytest
+
+from comicforge import archive, comicinfo, convert
+
+RAR_MAGIC = b"Rar!\x1a\x07\x00" + b"x" * 20
+
+
+def make_cbz(path, pages=3, extra=None):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with zipfile.ZipFile(path, "w") as zf:
+        for i in range(pages):
+            zf.writestr(f"{i:03d}.jpg", b"img%d" % i)
+        for name, data in (extra or {}).items():
+            zf.writestr(name, data)
+
+
+def test_sniff_by_bytes_not_name(tmp_path):
+    p = tmp_path / "a.cbz"
+    p.write_bytes(RAR_MAGIC)
+    assert archive.sniff_archive_format(p) == "rar"
+    assert archive.mislabelled_cbz_format(p) == "rar"
+    (tmp_path / "b.cbz").write_bytes(b"7z\xbc\xaf\x27\x1c" + b"0" * 10)
+    assert archive.mislabelled_cbz_format(tmp_path / "b.cbz") == "7z"
+    make_cbz(str(tmp_path / "real.cbz"))
+    assert archive.mislabelled_cbz_format(tmp_path / "real.cbz") is None
+    (tmp_path / "c.cbr").write_bytes(RAR_MAGIC)
+    assert archive.mislabelled_cbz_format(tmp_path / "c.cbr") is None  # only .cbz is "mislabelled"
+
+
+def test_walk_keeps_underscore_skips_dot(tmp_path):
+    for d in ("__Marvel", "___Misc", ".hidden", "plain"):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "x.cbr").write_bytes(RAR_MAGIC)
+    (tmp_path / "__Marvel" / ".dot.cbr").write_bytes(RAR_MAGIC)
+    found = {os.path.relpath(p, tmp_path) for p in convert.walk_library(str(tmp_path))}
+    assert found == {"__Marvel/x.cbr", "___Misc/x.cbr", "plain/x.cbr"}
+
+
+def test_fix_names_dry_run_then_apply(tmp_path):
+    bad = tmp_path / "__Pub" / "Series" / "one.cbz"
+    bad.parent.mkdir(parents=True)
+    bad.write_bytes(RAR_MAGIC)
+    make_cbz(str(tmp_path / "ok.cbz"))
+    assert convert.fix_mislabelled(str(tmp_path)) == [(str(bad), str(bad.with_suffix(".cbr")))]
+    assert bad.exists()  # dry run changed nothing
+    convert.fix_mislabelled(str(tmp_path), apply=True)
+    assert not bad.exists() and bad.with_suffix(".cbr").exists()
+    assert (tmp_path / "ok.cbz").exists()
+
+
+def test_fix_names_does_not_clobber(tmp_path):
+    (tmp_path / "a.cbz").write_bytes(RAR_MAGIC)
+    (tmp_path / "a.cbr").write_bytes(b"existing")
+    convert.fix_mislabelled(str(tmp_path), apply=True)
+    assert (tmp_path / "a.cbr").read_bytes() == b"existing"
+    assert (tmp_path / "a (1).cbr").exists()
+
+
+def _fake_extract(pages, ok=True):
+    def fake(src, dest):
+        if not ok:
+            return False, "boom"
+        os.makedirs(os.path.join(dest, "wrap"), exist_ok=True)
+        for i in range(pages):
+            with open(os.path.join(dest, "wrap", f"{i:03d}.jpg"), "wb") as f:
+                f.write(b"p%d" % i)
+        return True, ""
+    return fake
+
+
+def test_convert_success_deletes_original_after_verify(tmp_path, monkeypatch):
+    monkeypatch.setattr(archive, "extract", _fake_extract(4))
+    src = tmp_path / "Issue 1.cbr"
+    src.write_bytes(RAR_MAGIC)
+    res = convert.convert_file(str(src))
+    assert res.status == "converted"
+    assert not src.exists()
+    with zipfile.ZipFile(res.cbz) as zf:
+        assert sorted(zf.namelist()) == [f"{i:03d}.jpg" for i in range(4)]  # wrapper flattened
+
+
+def test_convert_failure_keeps_original(tmp_path, monkeypatch):
+    monkeypatch.setattr(archive, "extract", _fake_extract(0, ok=False))
+    src = tmp_path / "bad.cbr"
+    src.write_bytes(RAR_MAGIC)
+    res = convert.convert_file(str(src))
+    assert res.status == "failed" and src.exists()
+    assert not (tmp_path / "bad.cbz").exists()
+
+
+def test_convert_skips_when_cbz_exists(tmp_path, monkeypatch):
+    monkeypatch.setattr(archive, "extract", _fake_extract(2))
+    (tmp_path / "x.cbr").write_bytes(RAR_MAGIC)
+    make_cbz(str(tmp_path / "x.cbz"))
+    res = convert.convert_file(str(tmp_path / "x.cbr"))
+    assert res.status == "skipped" and (tmp_path / "x.cbr").exists()
+
+
+def test_convert_tree_dry_run(tmp_path):
+    (tmp_path / "__A").mkdir()
+    (tmp_path / "__A" / "1.cbr").write_bytes(RAR_MAGIC)
+    results = convert.convert_tree(str(tmp_path))
+    assert [r.status for r in results] == ["would-convert"]
+    assert (tmp_path / "__A" / "1.cbr").exists()
+
+
+def test_comicinfo_roundtrip_preserves_pages(tmp_path):
+    cbz = str(tmp_path / "t.cbz")
+    make_cbz(cbz, pages=5)
+    assert not comicinfo.has_comicinfo(cbz)
+    comicinfo.write_comicinfo(cbz, {"Series": "Binary", "Number": "007", "Year": "2025", "Writer": ["A", "B"]})
+    info = comicinfo.read_comicinfo(cbz)
+    assert info["Series"] == "Binary" and info["Number"] == "7" and info["Year"] == "2025"
+    assert info["Writer"] == "A, B" and info["PageCount"] == "5"
+    with zipfile.ZipFile(cbz) as zf:
+        assert sum(n.endswith(".jpg") for n in zf.namelist()) == 5
+        assert zf.namelist().count("ComicInfo.xml") == 1
+
+
+def test_comicinfo_merge_and_fill_blank(tmp_path):
+    cbz = str(tmp_path / "t.cbz")
+    make_cbz(cbz)
+    comicinfo.write_comicinfo(cbz, {"Series": "Keep", "Title": "T"})
+    comicinfo.write_comicinfo(cbz, {"Series": "Ignored", "Publisher": "Image"}, overwrite=False)
+    info = comicinfo.read_comicinfo(cbz)
+    assert info["Series"] == "Keep" and info["Publisher"] == "Image" and info["Title"] == "T"
+    comicinfo.write_comicinfo(cbz, {"Series": "New"})
+    assert comicinfo.read_comicinfo(cbz)["Series"] == "New"
+
+
+def test_comicinfo_replaces_nested_existing(tmp_path):
+    cbz = str(tmp_path / "t.cbz")
+    make_cbz(cbz, extra={"sub/ComicInfo.xml": b"<ComicInfo><Series>Old</Series></ComicInfo>"})
+    comicinfo.write_comicinfo(cbz, {"Title": "x"})
+    with zipfile.ZipFile(cbz) as zf:
+        assert [n for n in zf.namelist() if n.lower().endswith("comicinfo.xml")] == ["ComicInfo.xml"]
+    assert comicinfo.read_comicinfo(cbz)["Series"] == "Old"
+
+
+def test_unknown_and_bad_values_dropped():
+    xml = comicinfo.build_xml({"Volume": "v2", "Year": "abc", "Bogus": "x", "Title": " "})
+    assert b"<Volume>2</Volume>" in xml
+    assert b"Year" not in xml and b"Bogus" not in xml and b"Title" not in xml
+
+
+def test_verify_cbz_rejects_short(tmp_path):
+    cbz = str(tmp_path / "t.cbz")
+    make_cbz(cbz, pages=2)
+    assert convert.verify_cbz(cbz, 2)[0]
+    assert not convert.verify_cbz(cbz, 3)[0]
+    assert not convert.verify_cbz(str(tmp_path / "missing.cbz"), 1)[0]
+
+
+def test_open_zip_failure_leaves_dest(tmp_path):
+    dest = tmp_path / "d.cbz"
+    dest.write_bytes(b"orig")
+    with pytest.raises(RuntimeError):
+        with archive.open_zip_for_write(str(dest)) as zf:
+            zf.writestr("a", b"b")
+            raise RuntimeError("x")
+    assert dest.read_bytes() == b"orig"
