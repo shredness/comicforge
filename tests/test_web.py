@@ -203,3 +203,11 @@ def test_serve_refuses_without_password(tmp_path, env, monkeypatch):
     with pytest.raises(SystemExit) as e:
         web.serve(library=str(tmp_path), port=0)
     assert "COMICFORGE_UI_PASSWORD" in str(e.value)
+
+
+def test_serve_explains_unwritable_state_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("COMICFORGE_UI_PASSWORD", "x")
+    monkeypatch.setenv("COMICFORGE_STATE_DIR", str(tmp_path / "missing"))
+    with pytest.raises(SystemExit) as e:
+        web.serve(library=str(tmp_path), port=0)
+    assert "state folder" in str(e.value) and "chown" in str(e.value)

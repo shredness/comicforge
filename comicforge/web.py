@@ -270,7 +270,14 @@ def serve(host="0.0.0.0", port=26642, library=None):
                              "This UI can modify and delete library files, so it will not start "
                              "unauthenticated. To override on a trusted loopback, set COMICFORGE_UI_ALLOW_NO_AUTH=1.")
         print("warning: running WITHOUT authentication", flush=True)
-    manager = jobs.Manager(library, scratch=os.environ.get("TMPDIR"))
+    scratch = os.environ.get("TMPDIR")
+    for what, d in (("state", config.state_dir()), ("scratch", scratch)):
+        if d and not (os.path.isdir(d) and os.access(d, os.W_OK | os.X_OK)):
+            raise SystemExit(
+                f"error: the {what} folder {d} is missing or not writable by uid {os.getuid()}. "
+                f"On the host, create the folder mounted there and chown it to that user, e.g. "
+                f"`mkdir -p <folder> && chown -R {os.getuid()}:{os.getgid()} <folder>`.")
+    manager = jobs.Manager(library, scratch=scratch)
     srv = ThreadingHTTPServer((host, port), make_handler(manager, password, library))
     srv.daemon_threads = True
     print(f"comicforge UI on http://{host}:{port} (library: {library})", flush=True)
