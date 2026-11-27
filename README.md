@@ -81,7 +81,14 @@ comicforge tag-metron FILE.cbz --series-id 1234 --number 5 [--run]
 `--series-id` is the Metron id from a folder's `cvinfo` (`series_id:`) or `series.json`
 (`metron_id`). Name lookups need an exact series name; same-name series are listed, never
 guessed. Notes carry `urn:metron:issue:<id>` (and the ComicVine urn when Metron knows it).
-Metron is not yet part of `tag-library` or the web UI; ComicVine stays the bulk source.
+
+**In bulk:** `comicforge tag-library DIR --metron` (or the "Fall back to Metron" box in the UI)
+tries Metron only for rows ComicVine could not settle (ambiguous, no volume, no issue) and only
+where the folder's `cvinfo`/`series.json` gives a Metron series id; name-only searches are not
+attempted in bulk because of the rate limit (about 10 files/minute, two requests each). If Metron
+errors (bad token, limit reached) it is switched off for the rest of the run and ComicVine tagging
+carries on. The report has a `source` column. In the UI's **Resolve** panel pick "Metron" as the
+source to search and apply a single file.
 
 ## Web UI
 

@@ -16,7 +16,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import __version__, config, cvdb, jobs, parse, tagging
+from . import __version__, config, cvdb, jobs, metron, parse, tagging
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -220,6 +220,14 @@ def make_handler(manager, password, library):
             if not series:
                 raise ApiError(400, "series is required")
             year = int(q["year"]) if str(q.get("year", "")).isdigit() else None
+            if q.get("source") == "metron":
+                try:
+                    found = metron.Client().search_series(series, year)[:30]
+                except metron.MetronError as e:
+                    raise ApiError(409, config.redact(e)) from None
+                out = [metron._candidate(s, cvdb.tokens(metron._series_name(s)) == cvdb.tokens(series))
+                       for s in found]
+                return {"candidates": out}
             conn = cvdb.connect()
             try:
                 cands = cvdb.search_volumes(conn, series, year)[:30]
@@ -237,9 +245,12 @@ def make_handler(manager, password, library):
                 raise ApiError(400, "volume_id is required")
             number = str(body.get("number") or "").strip() or None
             try:
-                res = tagging.apply_volume(full, int(vid), number, run=write, scratch=manager.scratch)
+                res = tagging.apply_volume(full, int(vid), number, run=write, scratch=manager.scratch,
+                                           source=body.get("source") or "comicvine")
             except ValueError as e:
                 raise ApiError(400, str(e)) from None
+            except metron.MetronError as e:
+                raise ApiError(409, config.redact(e)) from None
             out = {"status": res["status"], "wrote": bool(write and res["status"] == "matched")}
             if res["status"] == "matched":
                 out["fields"] = res["fields"]

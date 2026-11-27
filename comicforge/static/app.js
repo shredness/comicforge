@@ -1,7 +1,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const H = { "X-Requested-With": "comicforge", "Content-Type": "application/json" };
-const state = { path: "", jobId: null, next: 0, filter: "", rowsFor: null, active: null, pick: null };
+const state = { metron: false, path: "", jobId: null, next: 0, filter: "", rowsFor: null, active: null, pick: null };
 
 function el(tag, attrs, ...kids) {
   const e = document.createElement(tag);
@@ -32,6 +32,7 @@ async function refreshStatus() {
     for (const [t, ok] of Object.entries(s.tools)) p.append(pill(t, ok ? "ok" : "bad"));
     p.append(pill(s.library.writable ? "library writable" : "library READ-ONLY", s.library.writable ? "ok" : "bad"));
     const m = s.config.METRON_API_TOKEN; p.append(pill("Metron token " + m.status, m.status === "set" ? "ok" : ""));
+    const was = state.metron; state.metron = m.status === "set"; if (was !== state.metron) renderForm();
     state.active = s.active;
     if (s.active && state.jobId !== s.active.id) watch(s.active.id);
   } catch (e) { $("pills").replaceChildren(pill("status unavailable: " + e.message, "bad")); }
@@ -57,7 +58,8 @@ async function browse(path) {
 // ---- task form ----------------------------------------------------------
 const OPTS = {
   "convert": [["keep_original", "Keep the original .cbr after converting"]],
-  "tag-library": [["retag", "Also rewrite files that already have ComicInfo.xml"]],
+  "tag-library": [["retag", "Also rewrite files that already have ComicInfo.xml"],
+                  ["metron", "Fall back to Metron for unmatched rows whose folder has a Metron series id (needs token; slow, ~20 requests/min)"]],
 };
 const WARN = {
   "convert": "Converting deletes each original .cbr/.rar after its new .cbz is verified. Back up the library first.",
@@ -70,7 +72,7 @@ function renderForm() {
   $("pathbox").hidden = kind === "sync-comicvine";
   $("applybox").hidden = kind === "parse";
   const o = $("opts"); o.replaceChildren();
-  for (const [key, label] of (OPTS[kind] || [])) o.append(el("label", { class: "check" }, el("input", { type: "checkbox", "data-opt": key }), " " + label));
+  for (const [key, label] of (OPTS[kind] || [])) if (key !== "metron" || state.metron) o.append(el("label", { class: "check" }, el("input", { type: "checkbox", "data-opt": key }), " " + label));
   if (kind === "tag-library") o.append(el("label", {}, "Limit to first N files ", el("input", { id: "limit", size: 5, placeholder: "all" })));
   if (kind === "sync-comicvine") o.append(el("label", { class: "check" }, el("input", { type: "checkbox", "data-opt": "force" }), " Force re-download"));
   const w = $("warn"); w.hidden = !WARN[kind] || kind === "parse"; w.textContent = WARN[kind] || "";
@@ -127,7 +129,7 @@ async function loadRows() {
   const chips = $("chips"); chips.replaceChildren(el("button", { class: state.filter ? "" : "on", onclick: () => { state.filter = ""; loadRows(); } }, "all"));
   for (const [s, n] of Object.entries(d.counts)) chips.append(el("button", { class: state.filter === s ? "on" : "", onclick: () => { state.filter = s; loadRows(); } }, s + " " + n));
   const tag = d.rows.length && "series" in d.rows[0] && "volume_id" in d.rows[0];
-  const cols = tag ? ["status", "path", "series", "number", "year", "cv_series", "detail"] : ["status", "path", "detail"];
+  const cols = tag ? ["status", "path", "series", "number", "year", "cv_series", "source", "detail"] : ["status", "path", "detail"];
   $("thead").replaceChildren(el("tr", {}, ...cols.map((c) => el("th", {}, c)), tag ? el("th", {}, "") : ""));
   const body = $("rows"); body.replaceChildren();
   for (const r of d.rows) {
@@ -148,7 +150,7 @@ function openResolve(r) {
 }
 async function rsearch() {
   try {
-    const d = await api("GET", "/api/search?series=" + encodeURIComponent($("rseries").value) + "&year=" + encodeURIComponent($("ryear").value));
+    const d = await api("GET", "/api/search?source=" + $("rsource").value + "&series=" + encodeURIComponent($("rseries").value) + "&year=" + encodeURIComponent($("ryear").value));
     const box = $("rcands"); box.replaceChildren();
     if (!d.candidates.length) box.append(el("div", { class: "muted" }, "No volumes found."));
     for (const c of d.candidates) {
@@ -160,7 +162,7 @@ async function rsearch() {
 }
 async function rcall(kind) {
   if (!state.pick) { $("rout").textContent = "Choose a volume first."; return; }
-  const body = { path: $("rfile").dataset.path, volume_id: state.pick, number: $("rnumber").value };
+  const body = { path: $("rfile").dataset.path, volume_id: state.pick, number: $("rnumber").value, source: $("rsource").value };
   try {
     const d = await api("POST", "/api/" + kind, body);
     if (d.status !== "matched") { $("rout").textContent = "No match: " + d.status + " (check the issue number)"; $("rapply").disabled = true; return; }
@@ -181,6 +183,7 @@ $("kind").addEventListener("change", renderForm);
 $("start").addEventListener("click", start);
 $("cancel").addEventListener("click", async () => { await api("POST", "/api/jobs/" + state.jobId + "/cancel"); });
 $("rsearch").addEventListener("click", rsearch);
+$("rsource").addEventListener("change", () => { state.pick = null; $("rcands").replaceChildren(); $("rapply").disabled = true; });
 $("rpreview").addEventListener("click", () => rcall("preview"));
 $("rapply").addEventListener("click", () => rcall("apply"));
 $("rclose").addEventListener("click", () => { $("resolve").hidden = true; });

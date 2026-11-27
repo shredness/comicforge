@@ -121,7 +121,10 @@ def match(client, series, number, year=None, series_id=None):
     full = client.issue(rows[0]["id"])
     if not full:
         return {"status": "no-issue", "candidates": []}
-    return {"status": "matched", "issue": full, "fields": to_comicinfo(full)}
+    ser = full.get("series") or {}
+    return {"status": "matched", "issue": full, "fields": to_comicinfo(full),
+            "volume": {"id": ser.get("id", series_id), "name": ser.get("name", ""),
+                       "start_year": ser.get("year_began", "")}}
 
 
 def _norm(number):

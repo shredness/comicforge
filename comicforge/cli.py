@@ -124,12 +124,13 @@ def _cmd_parse(a):
 def _cmd_tag_library(a):
     try:
         conn = cvdb.connect()
-    except cvdb.SyncError as e:
-        print(f"error: {e}", file=sys.stderr)
+        client = metron.Client() if a.metron else None
+    except (cvdb.SyncError, metron.MetronError, config.ConfigError) as e:
+        print(f"error: {config.redact(e)}", file=sys.stderr)
         return 1
     try:
         rows, counts, failed = tagging.tag_tree(
-            a.path, run=a.run, retag=a.retag, scratch=a.scratch, limit=a.limit, conn=conn,
+            a.path, run=a.run, retag=a.retag, scratch=a.scratch, limit=a.limit, conn=conn, metron_client=client,
             log=(print if a.verbose else (lambda m: None)))
     finally:
         conn.close()
@@ -137,7 +138,7 @@ def _cmd_tag_library(a):
         if r["status"] not in tagging.QUIET:
             print(f"{r['status']}: {r['path']}" + (f" - {r['detail']}" if r["detail"] else ""))
     if a.report:
-        cols = ["status", "path", "series", "number", "year", "volume_id", "cv_series", "cv_start_year", "detail"]
+        cols = ["status", "path", "series", "number", "year", "volume_id", "cv_series", "cv_start_year", "source", "detail"]
         with open(a.report, "w", encoding="utf-8") as f:
             f.write("\t".join(cols) + "\n")
             for r in rows:
@@ -262,6 +263,8 @@ def main(argv=None):
     s.add_argument("--limit", type=int, help="stop after this many files")
     s.add_argument("--verbose", action="store_true")
     s.add_argument("--scratch")
+    s.add_argument("--metron", action="store_true",
+                   help="for rows ComicVine cannot settle, try Metron via the folder's series_id/metron_id (needs METRON_API_TOKEN)")
     s.set_defaults(fn=_cmd_tag_library)
 
     s = sub.add_parser("tag-cv", help="look an issue up and write its ComicInfo into FILE (dry run without --run)")

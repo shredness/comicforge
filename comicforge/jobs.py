@@ -11,7 +11,7 @@ import threading
 import time
 import traceback
 
-from . import config, convert, cvdb, parse, tagging
+from . import config, convert, cvdb, metron, parse, tagging
 
 KINDS = ("sync-comicvine", "parse", "fix-names", "convert", "tag-library")
 KEEP = 60                       # job records kept on disk
@@ -211,11 +211,15 @@ class Manager:
 
     def _do_tag_library(self, job):
         conn = cvdb.connect()
+        client = None
         try:
+            if job.params.get("metron"):
+                client = metron.Client()
             limit = int(job.params["limit"]) if str(job.params.get("limit") or "").isdigit() else None
             rows, counts, failed = tagging.tag_tree(
                 self._target(job), run=bool(job.params.get("run")), retag=bool(job.params.get("retag")),
-                scratch=self.scratch, limit=limit, cancelled=job.cancelled, log=job.log, conn=conn)
+                scratch=self.scratch, limit=limit, cancelled=job.cancelled, log=job.log, conn=conn,
+                metron_client=client)
         finally:
             conn.close()
         base = self._target(job)

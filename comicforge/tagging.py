@@ -5,7 +5,7 @@ cancelled() callbacks.
 """
 import os
 
-from . import comicinfo, convert, cvdb, parse
+from . import comicinfo, convert, cvdb, metron, parse
 
 TAGGED = ("tagged", "would-tag")
 QUIET = TAGGED + ("skipped-has-comicinfo",)
@@ -45,18 +45,44 @@ def plan_file(conn, path, hint_cache=None):
     return {"status": res["status"], "parsed": p, "res": res, "detail": res.get("detail") or cands}
 
 
-def _row(rel, status, p=None, res=None, detail=""):
+FALLBACK_FROM = ("ambiguous", "no-volume", "no-issue")
+
+
+def metron_fallback(client, path, plan, hint_cache):
+    """Try Metron for a row ComicVine could not settle, using the folder's Metron series id.
+
+    Name-only searches are deliberately not attempted in bulk (Metron allows ~20 requests/min).
+    Returns a new matched plan, or None. MetronError propagates so the caller can stop using Metron.
+    """
+    if plan["status"] not in FALLBACK_FROM:
+        return None
+    sid = parse.volume_hint(path, hint_cache).get("metron")
+    if not sid:
+        return None
+    p = plan["parsed"]
+    res = metron.match(client, p.series, p.number, series_id=sid)
+    if res["status"] != "matched":
+        return None
+    return {"status": "matched", "parsed": p, "res": res, "detail": "via Metron", "source": "metron"}
+
+
+def _row(rel, status, p=None, res=None, detail="", source="comicvine"):
     vol = (res or {}).get("volume") or {}
     return {"status": status, "path": rel, "series": p.series if p else "",
             "number": p.number if p and p.number is not None else "",
             "year": p.year if p and p.year else "", "volume_id": vol.get("id", ""),
             "cv_series": vol.get("name", ""), "cv_start_year": vol.get("start_year", ""),
-            "detail": detail}
+            "source": source if status in ("tagged", "would-tag") else "", "detail": detail}
 
 
 def tag_tree(root, run=False, retag=False, scratch=None, limit=None,
-             cancelled=None, log=None, conn=None):
-    """Tag every confident match under root. Returns (rows, counts, failed)."""
+             cancelled=None, log=None, conn=None, metron_client=None):
+    """Tag every confident match under root. Returns (rows, counts, failed).
+
+    With metron_client, rows ComicVine cannot settle fall back to Metron where the folder
+    names a Metron series id. A Metron error (bad token, rate limit) ends Metron use for
+    the rest of the run; ComicVine tagging carries on.
+    """
     cancelled = cancelled or (lambda: False)
     log = log or (lambda msg: None)
     own = conn is None
@@ -68,10 +94,10 @@ def tag_tree(root, run=False, retag=False, scratch=None, limit=None,
         files = files[:limit]
     rows, counts, cache, failed = [], {}, {}, False
 
-    def record(path, status, p=None, res=None, detail=""):
+    def record(path, status, p=None, res=None, detail="", source="comicvine"):
         counts[status] = counts.get(status, 0) + 1
         rel = os.path.relpath(path, base)
-        rows.append(_row(rel, status, p, res, detail))
+        rows.append(_row(rel, status, p, res, detail, source))
         if status not in QUIET:
             log(f"{status}: {rel}" + (f" - {detail}" if detail else ""))
         elif status == "tagged":
@@ -89,15 +115,25 @@ def tag_tree(root, run=False, retag=False, scratch=None, limit=None,
                 record(path, "skipped-has-comicinfo")
                 continue
             plan = plan_file(conn, path, cache)
+            if plan["status"] in FALLBACK_FROM and metron_client is not None:
+                try:
+                    alt = metron_fallback(metron_client, path, plan, cache)
+                except metron.MetronError as e:
+                    log(f"Metron disabled for the rest of this run: {e}")
+                    metron_client = None
+                    alt = None
+                if alt:
+                    plan = alt
             if plan["status"] != "matched":
                 record(path, plan["status"], plan["parsed"], plan["res"], plan["detail"])
                 continue
+            src = plan.get("source", "comicvine")
             if not run:
-                record(path, "would-tag", plan["parsed"], plan["res"])
+                record(path, "would-tag", plan["parsed"], plan["res"], plan["detail"], src)
                 continue
             try:
                 comicinfo.write_comicinfo(path, plan["res"]["fields"], overwrite=True, scratch_dir=scratch)
-                record(path, "tagged", plan["parsed"], plan["res"])
+                record(path, "tagged", plan["parsed"], plan["res"], plan["detail"], src)
             except Exception as e:  # noqa: BLE001 - one bad file must not stop the run
                 failed = True
                 record(path, "error", plan["parsed"], plan["res"], f"{type(e).__name__}: {e}")
@@ -107,11 +143,16 @@ def tag_tree(root, run=False, retag=False, scratch=None, limit=None,
     return rows, counts, failed
 
 
-def apply_volume(path, volume_id, number=None, run=False, scratch=None, conn=None):
-    """Tag one .cbz from a chosen ComicVine volume (manual resolve). Returns the match dict."""
+def apply_volume(path, volume_id, number=None, run=False, scratch=None, conn=None, source="comicvine"):
+    """Tag one .cbz from a chosen ComicVine volume or Metron series (manual resolve)."""
     if not path.lower().endswith(".cbz"):
         raise ValueError("only .cbz files can be tagged; convert it first")
-    res = cvdb.match("", number, volume_id=volume_id, conn=conn)
+    if source == "metron":
+        res = metron.match(metron.Client(), "", number, series_id=volume_id)
+    elif source == "comicvine":
+        res = cvdb.match("", number, volume_id=volume_id, conn=conn)
+    else:
+        raise ValueError(f"unknown source {source!r}")
     if res["status"] == "matched" and run:
         comicinfo.write_comicinfo(path, res["fields"], overwrite=True, scratch_dir=scratch)
     return res

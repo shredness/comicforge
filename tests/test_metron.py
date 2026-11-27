@@ -147,3 +147,93 @@ def test_cli_tag_metron_dry_run_then_run(server, tmp_path, capsys):
 def test_cli_needs_series_or_id(server, capsys):
     assert cli.main(["metron-lookup", "--number", "1"]) == 1
     assert "--series" in capsys.readouterr().err
+
+
+# ---- fallback in tag-library / resolve -------------------------------------
+
+def _library(tmp_path, env):
+    import os
+    from comicforge import config
+    from test_cvdb import build_db, make_cbz
+    os.makedirs(env, exist_ok=True)
+    build_db(config.cv_db_path())
+    folder = tmp_path / "lib" / "Zebra"
+    folder.mkdir(parents=True)
+    (folder / "cvinfo").write_text("series_id: 5\n")
+    make_cbz(str(folder / "Zebra 001 (2025).cbz"))
+    make_cbz(str(tmp_path / "lib" / "Binary 001 (2025).cbz"))      # matches ComicVine directly
+    return str(tmp_path / "lib")
+
+
+def test_tag_library_falls_back_to_metron_only_when_asked(env, server, tmp_path):
+    from comicforge import tagging
+    lib = _library(tmp_path, env)
+    rows, counts, _ = tagging.tag_tree(lib)
+    assert counts == {"no-volume": 1, "would-tag": 1}
+    rows, counts, _ = tagging.tag_tree(lib, metron_client=metron.Client())
+    assert counts == {"would-tag": 2}
+    by = {r["path"]: r for r in rows}
+    assert by["Zebra/Zebra 001 (2025).cbz"]["source"] == "metron"
+    assert by["Binary 001 (2025).cbz"]["source"] == "comicvine"
+
+
+def test_metron_failure_disables_metron_but_not_the_run(env, server, tmp_path, monkeypatch):
+    from comicforge import tagging
+    lib = _library(tmp_path, env)
+    logs = []
+    rows, counts, failed = tagging.tag_tree(lib, metron_client=metron.Client(token="bad"), log=logs.append)
+    assert counts == {"no-volume": 1, "would-tag": 1} and not failed
+    assert any("Metron disabled" in m for m in logs)
+    assert not any("bad" == m for m in logs)
+
+
+def test_cli_tag_library_metron_flag_needs_token(env, server, tmp_path, monkeypatch, capsys):
+    lib = _library(tmp_path, env)
+    monkeypatch.delenv("METRON_API_TOKEN")
+    assert cli.main(["tag-library", lib, "--metron"]) == 1
+    assert "METRON_API_TOKEN" in capsys.readouterr().err
+    monkeypatch.setenv("METRON_API_TOKEN", "good-token")
+    assert cli.main(["tag-library", lib, "--metron"]) == 0
+    assert '"would-tag": 2' in capsys.readouterr().out
+
+
+def test_apply_volume_from_metron(server, tmp_path):
+    from comicforge import tagging
+    import zipfile
+    f = str(tmp_path / "one.cbz")
+    with zipfile.ZipFile(f, "w") as z:
+        z.writestr("1.jpg", b"x")
+    res = tagging.apply_volume(f, 5, "1", run=True, source="metron")
+    assert res["status"] == "matched" and comicinfo.read_comicinfo(f)["Series"] == "Binary"
+    with pytest.raises(ValueError):
+        tagging.apply_volume(f, 5, "1", source="gcd")
+
+
+def test_web_search_and_apply_use_metron(env, server, tmp_path):
+    import base64
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+    import os
+    import zipfile
+    from comicforge import jobs, web
+    lib = tmp_path / "wlib"
+    lib.mkdir()
+    with zipfile.ZipFile(lib / "x.cbz", "w") as z:
+        z.writestr("1.jpg", b"x")
+    os.makedirs(env, exist_ok=True)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), web.make_handler(jobs.Manager(str(lib), state_dir=str(env)), "pw", str(lib)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    h = {"Authorization": "Basic " + base64.b64encode(b"u:pw").decode(), "X-Requested-With": "comicforge"}
+
+    def go(path, body=None):
+        req = urllib.request.Request(base + path, headers=h, method="POST" if body else "GET",
+                                     data=json.dumps(body).encode() if body else None)
+        return json.load(urllib.request.urlopen(req))
+    try:
+        c = go("/api/search?source=metron&series=Binary&year=2025")["candidates"]
+        assert c[0]["id"] == 5 and c[0]["name"] == "Binary" and c[0]["exact"]
+        out = go("/api/apply", {"path": "x.cbz", "volume_id": 5, "number": "1", "source": "metron"})
+        assert out["wrote"] and comicinfo.read_comicinfo(str(lib / "x.cbz"))["Series"] == "Binary"
+    finally:
+        srv.shutdown()

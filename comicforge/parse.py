@@ -243,7 +243,7 @@ def volume_hint(path, cache=None):
             hint = _read_hint(d)
             if cache is not None:
                 cache[d] = hint
-        if hint["cv"] or hint["conflict"]:
+        if hint["cv"] or hint["metron"] or hint["conflict"]:
             return dict(hint, folder=d)
         d = os.path.dirname(d)
     return {"cv": None, "metron": None, "conflict": False, "folder": ""}
