@@ -20,17 +20,26 @@ comicforge tag FILE.cbz --set Series=Binary --set Number=1 [--fill-blank] --run
 comicforge sync-comicvine [--check|--force]   # refresh the local ComicVine database
 comicforge lookup --series Binary --number 1 --year 2025
 comicforge tag-cv FILE.cbz --series Binary --number 1 --year 2025 [--volume-id N] --run
+comicforge parse /data [--only low none]        # how names/folders parse; no database, no changes
+comicforge tag-library /data --report out.tsv   # dry run: what would be tagged, and why not
+comicforge tag-library /data --run [--retag]    # tag every confident match
 comicforge status                      # database state + which settings are set (never prints secrets)
 ```
 
 `tag` and `tag-cv` are dry runs until `--run`. `tag-cv` writes only on a confident match: the series name must match a ComicVine volume token-for-token, and when several volumes share a name it uses the year (volume start year, or the issue's cover year) to pick one. If it still can't decide it writes nothing, lists the candidates, and you choose with `--volume-id`.
+
+## Tagging a library
+Run `parse` first. It shows the series, number and year read from each name and from the folders (`__Publisher/Character/Year Series/` and similar), and `--only low none` lists the names it could not read. Then `tag-library` as a dry run: every `.cbz` is reported as `would-tag`, `ambiguous` (several ComicVine volumes fit; candidates listed), `no-volume`, `no-issue`, `unparsed`, `needs-convert` (still a `.cbr`) or `skipped-has-comicinfo`. Only `would-tag` files are written with `--run`, and files that already have a `ComicInfo.xml` are left alone unless you pass `--retag`.
+
+Folders starting with `_` are treated as containers (publisher, misc), never as series names, and are never skipped. Files with no issue number are matched only to single-issue ComicVine volumes (one-shots, graphic novels). A `v01`-style trade name is not guessed and lands in the report.
 
 ## Configuration
 Copy `.env.example` to `.env` next to `compose.yaml`, fill it in, and `chmod 600 .env`. `.env` and `secrets/` are git-ignored, and CI fails if either is tracked.
 
 | Setting | Needed for | Notes |
 |---|---|---|
-| `COMICS_DIR`, `SCRATCH_DIR`, `STATE_DIR` | everything | host paths; `STATE_DIR` holds the ComicVine database (several GB) |
+| `VOLUME_ROOT` | everything | the app's own volume: `state/` (ComicVine database, several GB) and `scratch/` (extraction). Override with `STATE_DIR` / `SCRATCH_DIR` |
+| `COMICS_DIR` | everything | the library, kept **outside** the app volume; mounted at `/data` |
 | `PUID`, `PGID` | everything | default `99:100` (OMV `nobody:users`) |
 | `COMICVINE_DUMP_URL` | optional | the local ComicVine database needs **no credentials**; override only to use a different mirror |
 | `METRON_API_TOKEN` | Metron (not built yet) | token only; Metron's client dropped username/password |

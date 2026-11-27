@@ -18,9 +18,11 @@ services:
       # File-based secrets win over the variables above; see the secrets block below.
       # METRON_API_TOKEN_FILE: /run/secrets/metron_api_token
     volumes:
-      - ${COMICS_DIR:?set COMICS_DIR to your comics folder}:/data
-      - ${SCRATCH_DIR:?set SCRATCH_DIR to a local scratch folder}:/scratch
-      - ${STATE_DIR:?set STATE_DIR to a folder for the ComicVine database}:/state
+      # The library lives outside the app's own volume.
+      - ${COMICS_DIR:?set COMICS_DIR to your comics library}:/data
+      # Everything the app owns lives under VOLUME_ROOT (override either folder if needed).
+      - ${SCRATCH_DIR:-${VOLUME_ROOT:?set VOLUME_ROOT to the app volume}/scratch}:/scratch
+      - ${STATE_DIR:-${VOLUME_ROOT}/state}:/state
     # secrets:
     #   - metron_api_token
     command: ["convert", "/data"]

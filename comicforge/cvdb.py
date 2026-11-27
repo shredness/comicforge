@@ -358,12 +358,39 @@ def _issue_year(row):
     return int(d) if d.isdigit() else None
 
 
+def _only_issue(conn, volume_id):
+    """The volume's single issue row, or None when it has none or several."""
+    rows = conn.execute(_ISSUE_SELECT + " WHERE i.volume_id = ? LIMIT 2", (int(volume_id),)).fetchall()
+    return rows[0] if len(rows) == 1 else None
+
+
+def _row_for(conn, volume_id, number):
+    return _only_issue(conn, volume_id) if number in (None, "") else get_issue(conn, volume_id, number)
+
+
+def _pick(conn, exact, number, year):
+    """One volume out of the exact-name candidates, or None when it cannot be decided."""
+    if len(exact) == 1:
+        return exact[0]
+    if year:
+        by_start = [c for c in exact if c["year_match"]]
+        if len(by_start) == 1:
+            return by_start[0]
+        by_issue = [c for c in exact
+                    if (row := _row_for(conn, c["id"], number)) and _issue_year(row) == year]
+        if len(by_issue) == 1:
+            return by_issue[0]
+    return None
+
+
 def match(series, number, year=None, volume_id=None, conn=None):
     """Find one issue. Returns a dict with status and, when matched, ComicInfo fields.
 
     status: matched | ambiguous | no-volume | no-issue. A series name alone never
     gets guessed when several volumes fit: that is 'ambiguous' with the candidates
     listed, and the caller supplies volume_id.
+
+    number=None means a one-shot: only volumes holding exactly one issue qualify.
     """
     own = conn is None
     conn = conn or connect()
@@ -378,21 +405,16 @@ def match(series, number, year=None, volume_id=None, conn=None):
             exact = [c for c in cands if c["exact"]]
             if not exact:
                 return {"status": "no-volume", "candidates": cands[:10]}
-            chosen = None
-            if len(exact) == 1:
-                chosen = exact[0]
-            elif year:
-                by_start = [c for c in exact if c["year_match"]]
-                if len(by_start) == 1:
-                    chosen = by_start[0]
-                else:
-                    by_issue = [c for c in exact
-                                if (row := get_issue(conn, c["id"], number)) and _issue_year(row) == year]
-                    if len(by_issue) == 1:
-                        chosen = by_issue[0]
+            if number in (None, ""):
+                single = [c for c in exact if _only_issue(conn, c["id"])]
+                if not single:
+                    return {"status": "no-issue", "volume": exact[0], "candidates": exact[:10],
+                            "detail": "no issue number and the series is not a one-shot"}
+                exact = single
+            chosen = _pick(conn, exact, number, year)
             if chosen is None:
                 return {"status": "ambiguous", "candidates": exact[:10]}
-        row = get_issue(conn, chosen["id"], number)
+        row = _row_for(conn, chosen["id"], number)
         if not row:
             return {"status": "no-issue", "volume": chosen, "candidates": cands[:10]}
         return {"status": "matched", "volume": chosen, "issue": dict(row),

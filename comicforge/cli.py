@@ -1,9 +1,10 @@
 """comicforge CLI. Every command that changes files is a dry run unless --run is given."""
 import argparse
 import json
+import os
 import sys
 
-from . import comicinfo, config, convert, cvdb
+from . import comicinfo, config, convert, cvdb, parse
 
 
 def _cmd_fix_names(a):
@@ -89,6 +90,95 @@ def _cmd_lookup(a):
     return 2
 
 
+def _rel(path, root):
+    return os.path.relpath(path, root) if root else path
+
+
+def _comic_files(root, exts):
+    if os.path.isfile(root):
+        return [root]
+    return [p for p in convert.walk_library(root) if p.lower().endswith(exts)]
+
+
+def _cmd_parse(a):
+    counts = {}
+    print("confidence\tseries\tnumber\tyear\tvolume\ttitle\tnotes\tpath")
+    for path in _comic_files(a.path, parse.COMIC_EXTS):
+        p = parse.parse_path(path)
+        counts[p.confidence] = counts.get(p.confidence, 0) + 1
+        if a.only and p.confidence not in a.only:
+            continue
+        print("\t".join(str(x if x is not None else "") for x in (
+            p.confidence, p.series, p.number, p.year, p.volume, p.title,
+            "; ".join(p.notes), _rel(path, a.path))))
+    print(json.dumps(counts), file=sys.stderr)
+    return 0
+
+
+TAGGED = ("tagged", "would-tag")
+
+
+def _cmd_tag_library(a):
+    try:
+        conn = cvdb.connect()
+    except cvdb.SyncError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    rows, counts = [], {}
+
+    def record(path, status, p=None, res=None, detail=""):
+        counts[status] = counts.get(status, 0) + 1
+        vol = (res or {}).get("volume") or {}
+        rows.append((status, _rel(path, a.path), p.series if p else "", p.number if p else "",
+                     p.year if p else "", vol.get("id", ""), vol.get("name", ""),
+                     vol.get("start_year", ""), detail))
+        if a.verbose or status not in TAGGED + ("skipped-has-comicinfo",):
+            print(f"{status}: {_rel(path, a.path)}" + (f" - {detail}" if detail else ""))
+
+    files = _comic_files(a.path, parse.COMIC_EXTS)
+    if a.limit:
+        files = files[:a.limit]
+    failed = False
+    try:
+        for path in files:
+            if not path.lower().endswith(".cbz"):
+                record(path, "needs-convert", detail="convert to .cbz first")
+                continue
+            if not a.retag and comicinfo.has_comicinfo(path):
+                record(path, "skipped-has-comicinfo")
+                continue
+            p = parse.parse_path(path)
+            if p.confidence == "none":
+                record(path, "unparsed", p, detail="no series name found")
+                continue
+            res = cvdb.match(p.series, p.number, year=p.year, conn=conn)
+            if res["status"] != "matched":
+                cands = "; ".join(f"{c['id']}:{c['name']} ({c['start_year']})"
+                                  for c in res.get("candidates", [])[:3])
+                record(path, res["status"], p, res, res.get("detail") or cands)
+                continue
+            if not a.run:
+                record(path, "would-tag", p, res)
+                continue
+            try:
+                comicinfo.write_comicinfo(path, res["fields"], overwrite=True, scratch_dir=a.scratch)
+                record(path, "tagged", p, res)
+            except Exception as e:  # noqa: BLE001 - one bad file must not stop the run
+                failed = True
+                record(path, "error", p, res, f"{type(e).__name__}: {e}")
+    finally:
+        conn.close()
+        if a.report:
+            with open(a.report, "w", encoding="utf-8") as f:
+                f.write("status\tpath\tseries\tnumber\tyear\tvolume_id\tcv_series\tcv_start_year\tdetail\n")
+                for r in rows:
+                    f.write("\t".join(str(x) for x in r) + "\n")
+    print(json.dumps(counts))
+    if not a.run:
+        print("(dry run; pass --run to write)")
+    return 1 if failed else 0
+
+
 def _cmd_tag_cv(a):
     try:
         res = _lookup(a)
@@ -147,6 +237,22 @@ def main(argv=None):
     s = sub.add_parser("lookup", help="find an issue in the local ComicVine database and print its ComicInfo")
     _match_args(s)
     s.set_defaults(fn=_cmd_lookup)
+
+    s = sub.add_parser("parse", help="show how each comic's name and folders parse (no database, no changes)")
+    s.add_argument("path")
+    s.add_argument("--only", nargs="+", choices=["high", "medium", "low", "none"],
+                   help="show only these confidence levels, e.g. --only low none")
+    s.set_defaults(fn=_cmd_parse)
+
+    s = sub.add_parser("tag-library", help="tag every .cbz under PATH from the local ComicVine database (dry run without --run)")
+    s.add_argument("path")
+    s.add_argument("--run", action="store_true")
+    s.add_argument("--retag", action="store_true", help="also rewrite files that already have ComicInfo.xml")
+    s.add_argument("--report", help="write a per-file TSV report here")
+    s.add_argument("--limit", type=int, help="stop after this many files")
+    s.add_argument("--verbose", action="store_true")
+    s.add_argument("--scratch")
+    s.set_defaults(fn=_cmd_tag_library)
 
     s = sub.add_parser("tag-cv", help="look an issue up and write its ComicInfo into FILE (dry run without --run)")
     s.add_argument("file")

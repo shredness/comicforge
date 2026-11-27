@@ -1,0 +1,193 @@
+"""Work out series, issue number and year from a comic's filename and folders.
+
+Handles the usual naming styles: "Series 012 (2019) (Digital) (group).cbz",
+"Series #12 (of 12)", "Series v2 012", "Series - 012 - Title", "Series Annual 1",
+decimal and lettered numbers ("12.1", "12AU"). Folders fill gaps: a file named
+"001.cbz" takes its series from the nearest series folder, and a folder like
+"2025 Binary" or "Binary (2025)" contributes the year.
+
+Folders whose names start with an underscore are containers (publisher, misc) in
+this library layout, never series, and are never skipped.
+"""
+import os
+import re
+from dataclasses import dataclass, field
+from datetime import date
+
+COMIC_EXTS = (".cbz", ".cbr", ".cb7", ".zip", ".rar", ".7z")
+YEAR_MAX = date.today().year + 1
+GENERIC = {"issue", "issues", "chapter", "vol", "volume", "book", "part", "comic", "comics", "scans"}
+ORDINAL = re.compile(r"^\d+(st|nd|rd|th)$", re.I)
+
+_BRACKET = re.compile(r"\(([^()]*)\)|\[([^\[\]]*)\]")
+_VOLUME = re.compile(r"(?<![A-Za-z])(?:vol(?:ume)?\.?|v)\s*(\d{1,2})(?![A-Za-z0-9])", re.I)
+_OF = re.compile(r"(\d{1,4})\s+of\s+(\d{1,4})\s*$", re.I)
+_NUM = re.compile(r"^#?(\d{1,4}(?:\.\d{1,2})?)([A-Za-z]{0,3})$")
+_FOLDER_YEAR_PREFIX = re.compile(r"^((?:19|20)\d{2})\s*[-_. ]\s*(.+)$")
+_FOLDER_YEAR_SUFFIX = re.compile(r"^(.+?)\s*[\(\[]((?:19|20)\d{2})[\)\]]$")
+_LEADING_WORD = {"no", "no.", "nr", "issue", "iss", "iss.", "#"}
+
+
+@dataclass
+class Parsed:
+    series: str = ""
+    number: str = None
+    year: int = None
+    volume: int = None
+    title: str = ""
+    count: int = None
+    series_from: str = ""       # file | folder
+    year_from: str = ""         # file | folder
+    confidence: str = "none"    # high | medium | low | none
+    notes: list = field(default_factory=list)
+
+
+def _is_year(tok):
+    return tok.isdigit() and len(tok) == 4 and 1930 <= int(tok) <= YEAR_MAX
+
+
+def _year_from_bracket(text):
+    text = text.strip()
+    if re.fullmatch(r"(?:19|20)\d{2}", text):
+        return int(text)
+    m = re.match(r"((?:19|20)\d{2})[-.]\d{2}", text)
+    return int(m.group(1)) if m else None
+
+
+def strip_ext(name):
+    base, ext = os.path.splitext(name)
+    return base if ext.lower() in COMIC_EXTS else name
+
+
+def _clean(s):
+    return " ".join(s.replace("_", " ").split()).strip(" -.,:;")
+
+
+def parse_name(name):
+    """Parse a bare filename. Returns Parsed with no folder information used."""
+    p = Parsed()
+    base = strip_ext(os.path.basename(name))
+
+    def grab(m):
+        text = m.group(1) if m.group(1) is not None else m.group(2)
+        y = _year_from_bracket(text)
+        if y and p.year is None:
+            p.year, p.year_from = y, "file"
+        else:
+            of = re.fullmatch(r"\s*of\s+(\d{1,4})\s*", text, re.I)
+            if of:
+                p.count = int(of.group(1))
+        return " "
+
+    base = _BRACKET.sub(grab, base)
+    base = base.replace("_", " ")
+
+    m = _VOLUME.search(base)
+    if m:
+        p.volume = int(m.group(1))
+        base = base[:m.start()] + " " + base[m.end():]
+
+    base = " ".join(base.split())
+    m = _OF.search(base)
+    if m:
+        p.count = p.count or int(m.group(2))
+        base = base[:m.start()] + m.group(1)
+
+    # "Series - 012 - Title": a dash-delimited segment that is only a number
+    parts = [x.strip() for x in re.split(r"\s+[-–—]\s+", base)]
+    if len(parts) > 1:
+        for i, seg in enumerate(parts):
+            mm = _NUM.match(seg)
+            if i > 0 and mm and not _is_year(mm.group(1)) and not ORDINAL.match(seg):
+                p.number = _norm_num(mm.group(1), mm.group(2))
+                p.series = _clean(" - ".join(parts[:i]))
+                p.title = _clean(" - ".join(parts[i + 1:]))
+                _finish_series(p)
+                return p
+
+    tokens = base.split()
+    idx = None
+    for i in range(len(tokens) - 1, -1, -1):          # explicit "#12" wins
+        if tokens[i].startswith("#") and _NUM.match(tokens[i]):
+            idx = i
+            break
+    if idx is None:
+        for i in range(len(tokens) - 1, -1, -1):
+            tok = tokens[i]
+            mm = _NUM.match(tok)
+            if not mm or ORDINAL.match(tok):
+                continue
+            digits = mm.group(1)
+            if len(digits.split(".")[0]) == 4 and (_is_year(digits) or int(digits.split(".")[0]) > 1929):
+                continue                                # 1930+ four-digit tokens are years, not issues
+            idx = i
+            break
+    if idx is not None:
+        mm = _NUM.match(tokens[idx])
+        p.number = _norm_num(mm.group(1), mm.group(2))
+        head = tokens[:idx]
+        if head and head[-1].lower() in _LEADING_WORD:
+            head = head[:-1]
+        p.series = _clean(" ".join(head))
+        p.title = _clean(" ".join(tokens[idx + 1:]))
+    else:
+        # no number: a trailing bare year is a year, not part of the name
+        if tokens and _is_year(tokens[-1]) and p.year is None:
+            p.year, p.year_from = int(tokens[-1]), "file"
+            tokens = tokens[:-1]
+        p.series = _clean(" ".join(tokens))
+    _finish_series(p)
+    return p
+
+
+def _norm_num(digits, suffix):
+    head, _, frac = digits.partition(".")
+    head = str(int(head)) if head.isdigit() else head
+    return head + ("." + frac if frac else "") + suffix.upper()
+
+
+def _finish_series(p):
+    if p.series.lower() in GENERIC:
+        p.notes.append(f"generic series word {p.series!r}")
+        p.series = ""
+    if p.series:
+        p.series_from = "file"
+
+
+def folder_hint(path):
+    """(series, year) from the nearest non-container folder above path, else ('', None)."""
+    d = os.path.dirname(path)
+    while d and d not in (os.sep, os.path.dirname(d)):
+        name = os.path.basename(d)
+        if name and not name.startswith("_"):
+            m = _FOLDER_YEAR_PREFIX.match(name)
+            if m:
+                return _clean(m.group(2)), int(m.group(1))
+            m = _FOLDER_YEAR_SUFFIX.match(name)
+            if m:
+                return _clean(m.group(1)), int(m.group(2))
+            return _clean(name), None
+        if name.startswith("_"):
+            break                      # reached a publisher/misc container
+        d = os.path.dirname(d)
+    return "", None
+
+
+def parse_path(path):
+    """Parse a comic path using its filename first and its folders to fill gaps."""
+    p = parse_name(path)
+    fseries, fyear = folder_hint(path)
+    if not p.series and fseries:
+        p.series, p.series_from = fseries, "folder"
+    if p.year is None and fyear:
+        p.year, p.year_from = fyear, "folder"
+    if not p.series:
+        p.confidence = "none"
+    elif p.number is None:
+        p.confidence = "low"
+        p.notes.append("no issue number")
+    elif p.series_from == "file":
+        p.confidence = "high"
+    else:
+        p.confidence = "medium"
+    return p
