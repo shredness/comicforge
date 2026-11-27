@@ -2,7 +2,8 @@ FROM python:3.13-slim-bookworm
 
 # unrar is in Debian's non-free component. The extraction ladder tries
 # unrar -> 7z -> unar, so all three are installed.
-RUN echo "deb http://deb.debian.org/debian bookworm non-free" > /etc/apt/sources.list.d/non-free.list \
+RUN sed -i 's/^Components: main$/Components: main non-free/' /etc/apt/sources.list.d/debian.sources \
+ && grep -q 'non-free' /etc/apt/sources.list.d/debian.sources \
  && apt-get update \
  && apt-get install -y --no-install-recommends unrar p7zip-full unar \
  && rm -rf /var/lib/apt/lists/*
