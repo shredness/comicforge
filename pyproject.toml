@@ -11,7 +11,7 @@ license = { text = "GPL-3.0-or-later" }
 dependencies = ["defusedxml>=0.7"]
 
 [project.optional-dependencies]
-test = ["pytest"]
+test = ["pytest", "rarfile"]
 
 [project.scripts]
 comicforge = "comicforge.cli:main"

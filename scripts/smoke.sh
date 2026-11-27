@@ -6,29 +6,39 @@ set -eu
 for t in unrar 7z unar lsar; do command -v "$t" >/dev/null || { echo "missing tool: $t"; exit 1; }; done
 
 W=$(mktemp -d)
-mkdir -p "$W/pages" "$W/lib/__Pub/Series"
+L="$W/lib/__Pub/Series"
+mkdir -p "$W/pages" "$L"
 for i in 001 002 003; do head -c 2048 /dev/urandom > "$W/pages/$i.jpg"; done
-( cd "$W/pages" && 7z a -t7z "$W/lib/__Pub/Series/Issue 1.cbz" ./*.jpg >/dev/null )
+
+# Issue 1: a real 7z named .cbz.  Issue 2: a real RAR named .cbr, pages inside a
+# wrapper folder.  Issue 3: a real RAR named .cbz.
+( cd "$W/pages" && 7z a -t7z "$L/Issue 1.cbz" ./*.jpg >/dev/null )
+python /scripts/make_rar.py "$L/Issue 2.cbr" --pages 3 --wrap Wrapper
+python /scripts/make_rar.py "$L/Issue 3.cbz" --pages 3
 
 # 1. dry run must change nothing
-comicforge fix-names "$W/lib" | grep -q "1 mislabelled"
-[ -f "$W/lib/__Pub/Series/Issue 1.cbz" ]
+comicforge fix-names "$W/lib" | grep -q "2 mislabelled"
+[ -f "$L/Issue 1.cbz" ] && [ -f "$L/Issue 3.cbz" ]
 
-# 2. rename, then convert
+# 2. rename, then convert all three through the real extractors
 comicforge fix-names "$W/lib" --run >/dev/null
-[ -f "$W/lib/__Pub/Series/Issue 1.cbr" ]
+[ -f "$L/Issue 1.cbr" ] && [ -f "$L/Issue 3.cbr" ]
 comicforge convert "$W/lib" --run
-[ -f "$W/lib/__Pub/Series/Issue 1.cbz" ]
-[ ! -f "$W/lib/__Pub/Series/Issue 1.cbr" ]
-python - "$W/lib/__Pub/Series/Issue 1.cbz" <<'PY'
+for n in 1 2 3; do
+  [ -f "$L/Issue $n.cbz" ]
+  [ ! -f "$L/Issue $n.cbr" ]
+done
+python - "$L" <<'PY'
 import sys, zipfile
-z = zipfile.ZipFile(sys.argv[1])
-assert z.testzip() is None
-assert sorted(z.namelist()) == ["001.jpg", "002.jpg", "003.jpg"], z.namelist()
+for n in (1, 2, 3):
+    z = zipfile.ZipFile(f"{sys.argv[1]}/Issue {n}.cbz")
+    assert z.testzip() is None
+    names = sorted(z.namelist())
+    assert len(names) == 3 and all(x.endswith(".jpg") and "/" not in x for x in names), (n, names)
 PY
 
 # 3. tag and read back
-comicforge tag "$W/lib/__Pub/Series/Issue 1.cbz" --set Series=Smoke --set Number=007 >/dev/null
-comicforge info "$W/lib/__Pub/Series/Issue 1.cbz" | grep -q '"Series": "Smoke"'
-comicforge info "$W/lib/__Pub/Series/Issue 1.cbz" | grep -q '"PageCount": "3"'
+comicforge tag "$L/Issue 1.cbz" --set Series=Smoke --set Number=007 >/dev/null
+comicforge info "$L/Issue 1.cbz" | grep -q '"Series": "Smoke"'
+comicforge info "$L/Issue 1.cbz" | grep -q '"PageCount": "3"'
 echo "smoke ok"

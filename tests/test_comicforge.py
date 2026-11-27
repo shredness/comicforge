@@ -162,3 +162,18 @@ def test_open_zip_failure_leaves_dest(tmp_path):
             zf.writestr("a", b"b")
             raise RuntimeError("x")
     assert dest.read_bytes() == b"orig"
+
+
+def test_rar_fixture_is_valid_rar4(tmp_path):
+    rarfile = pytest.importorskip("rarfile")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "make_rar", os.path.join(os.path.dirname(__file__), "..", "scripts", "make_rar.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    p = tmp_path / "f.rar"
+    p.write_bytes(mod.build([("w/001.jpg", b"abc" * 10), ("w/002.jpg", b"xyz" * 10)]))
+    assert archive.sniff_archive_format(p) == "rar"
+    r = rarfile.RarFile(str(p))
+    assert r.namelist() == ["w/001.jpg", "w/002.jpg"]
+    assert r.read("w/002.jpg") == b"xyz" * 10  # rarfile verifies the CRC on read

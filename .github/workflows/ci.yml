@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: pip install . pytest pyflakes
+      - run: pip install . pytest pyflakes rarfile
       - run: pyflakes comicforge tests
       - run: pytest -q
 
@@ -55,8 +55,8 @@ jobs:
             --user 99:100 --read-only --cap-drop ALL \
             --security-opt no-new-privileges:true \
             --tmpfs /tmp:size=256m --tmpfs /scratch:size=256m,mode=1777 \
-            -v "$PWD/scripts/smoke.sh:/smoke.sh:ro" \
-            comicforge:ci /smoke.sh
+            -v "$PWD/scripts:/scripts:ro" \
+            comicforge:ci /scripts/smoke.sh
 
       - name: Log in to GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
