@@ -66,5 +66,22 @@ docker compose run --rm comicforge convert /data --run
 
 GHCR packages from a private repo are private: add `ghcr.io` as a registry with a token that has `read:packages`, or change the package visibility.
 
+## Web UI
+
+`comicforge serve` (the default in `compose.yaml`) runs a small web page that wraps the same
+commands: pick a folder, choose a task, watch the log, then review a results table. Everything
+is a dry run unless **Apply changes** is ticked. Rows ComicVine could not match have a
+**Resolve** button: search a volume, pick it, preview the ComicInfo, apply it to that one file
+(for loose one-shots).
+
+- One job at a time; the log and results persist under `STATE_DIR/jobs` (last 60 jobs).
+- **Password required.** Set `COMICFORGE_UI_PASSWORD` (or `_FILE`). Without it the server refuses
+  to start; `COMICFORGE_UI_ALLOW_NO_AUTH=1` overrides that for a trusted loopback only.
+- HTTP Basic auth over plain HTTP: keep the published port on loopback or a trusted LAN
+  address, or put it behind a TLS reverse proxy. Do not expose it to the internet.
+- State-changing requests need an `X-Requested-With` header and a same-origin `Origin`; every
+  path is resolved inside the library root (symlinks included); file names are rendered as text.
+- Library root is `COMICFORGE_LIBRARY` (default `/data`). `/healthz` is unauthenticated.
+
 ## Roadmap
 ComicVine SQLite dump sync, Metron client, matcher, `run` command for the full sequence.

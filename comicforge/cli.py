@@ -4,7 +4,7 @@ import json
 import os
 import sys
 
-from . import comicinfo, config, convert, cvdb, parse
+from . import comicinfo, config, convert, cvdb, parse, tagging
 
 
 def _cmd_fix_names(a):
@@ -54,6 +54,12 @@ def _cmd_sync(a):
     except cvdb.SyncError as e:
         print(f"error: {config.redact(e)}", file=sys.stderr)
         return 1
+    return 0
+
+
+def _cmd_serve(a):
+    from . import web
+    web.serve(host=a.host, port=a.port, library=a.library)
     return 0
 
 
@@ -115,82 +121,27 @@ def _cmd_parse(a):
     return 0
 
 
-TAGGED = ("tagged", "would-tag")
-
-
 def _cmd_tag_library(a):
     try:
         conn = cvdb.connect()
     except cvdb.SyncError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
-    rows, counts = [], {}
-    hint_cache = {}
-
-    def record(path, status, p=None, res=None, detail=""):
-        counts[status] = counts.get(status, 0) + 1
-        vol = (res or {}).get("volume") or {}
-        rows.append((status, _rel(path, a.path), p.series if p else "", p.number if p else "",
-                     p.year if p else "", vol.get("id", ""), vol.get("name", ""),
-                     vol.get("start_year", ""), detail))
-        if a.verbose or status not in TAGGED + ("skipped-has-comicinfo",):
-            print(f"{status}: {_rel(path, a.path)}" + (f" - {detail}" if detail else ""))
-
-    files = _comic_files(a.path, parse.COMIC_EXTS)
-    if a.limit:
-        files = files[:a.limit]
-    failed = False
     try:
-        for path in files:
-            if not path.lower().endswith(".cbz"):
-                record(path, "needs-convert", detail="convert to .cbz first")
-                continue
-            if not a.retag and comicinfo.has_comicinfo(path):
-                record(path, "skipped-has-comicinfo")
-                continue
-            p = parse.parse_path(path)
-            if p.confidence == "none":
-                record(path, "unparsed", p, detail="no series name found")
-                continue
-            hint = parse.volume_hint(path, hint_cache)
-            if hint["conflict"]:
-                record(path, "hint-conflict", p, detail="cvinfo and series.json name different volumes")
-                continue
-            if hint["cv"]:
-                res = cvdb.match(p.series, p.number, year=p.year, volume_id=hint["cv"], conn=conn)
-                vol = res.get("volume") or {}
-                if (res["status"] == "matched" and p.series_from == "file"
-                        and not set(cvdb.tokens(p.series)) & set(cvdb.tokens(vol.get("name", "")))):
-                    record(path, "volume-mismatch", p, res,
-                           f"cvinfo says volume {hint['cv']} ({vol.get('name')}) but the filename says {p.series!r}")
-                    continue
-            else:
-                res = None
-                for name in [p.series] + p.alts:
-                    res = cvdb.match(name, p.number, year=p.year, conn=conn, start_year=p.folder_year)
-                    if res["status"] in ("matched", "ambiguous"):
-                        break
-            if res["status"] != "matched":
-                cands = "; ".join(f"{c['id']}:{c['name']} ({c['start_year']})"
-                                  for c in res.get("candidates", [])[:3])
-                record(path, res["status"], p, res, res.get("detail") or cands)
-                continue
-            if not a.run:
-                record(path, "would-tag", p, res)
-                continue
-            try:
-                comicinfo.write_comicinfo(path, res["fields"], overwrite=True, scratch_dir=a.scratch)
-                record(path, "tagged", p, res)
-            except Exception as e:  # noqa: BLE001 - one bad file must not stop the run
-                failed = True
-                record(path, "error", p, res, f"{type(e).__name__}: {e}")
+        rows, counts, failed = tagging.tag_tree(
+            a.path, run=a.run, retag=a.retag, scratch=a.scratch, limit=a.limit, conn=conn,
+            log=(print if a.verbose else (lambda m: None)))
     finally:
         conn.close()
-        if a.report:
-            with open(a.report, "w", encoding="utf-8") as f:
-                f.write("status\tpath\tseries\tnumber\tyear\tvolume_id\tcv_series\tcv_start_year\tdetail\n")
-                for r in rows:
-                    f.write("\t".join(str(x) for x in r) + "\n")
+    for r in rows:
+        if r["status"] not in tagging.QUIET:
+            print(f"{r['status']}: {r['path']}" + (f" - {r['detail']}" if r["detail"] else ""))
+    if a.report:
+        cols = ["status", "path", "series", "number", "year", "volume_id", "cv_series", "cv_start_year", "detail"]
+        with open(a.report, "w", encoding="utf-8") as f:
+            f.write("\t".join(cols) + "\n")
+            for r in rows:
+                f.write("\t".join(str(r[c]) for c in cols) + "\n")
     print(json.dumps(counts))
     if not a.run:
         print("(dry run; pass --run to write)")
@@ -242,6 +193,12 @@ def main(argv=None):
     s.add_argument("--check", action="store_true", help="only report whether an update exists")
     s.add_argument("--force", action="store_true", help="download even if unchanged")
     s.set_defaults(fn=_cmd_sync)
+
+    s = sub.add_parser("serve", help="run the web UI (needs COMICFORGE_UI_PASSWORD)")
+    s.add_argument("--host", default="0.0.0.0")
+    s.add_argument("--port", type=int, default=8080)
+    s.add_argument("--library", help="library folder (default: $COMICFORGE_LIBRARY or /data)")
+    s.set_defaults(fn=_cmd_serve)
 
     s = sub.add_parser("status", help="show database state and which settings are configured (no secrets)")
     s.set_defaults(fn=_cmd_status)

@@ -19,6 +19,9 @@ comicforge = "comicforge.cli:main"
 [tool.setuptools]
 packages = ["comicforge"]
 
+[tool.setuptools.package-data]
+comicforge = ["static/*"]
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]

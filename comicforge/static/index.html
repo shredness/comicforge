@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>comicforge</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <h1>comicforge</h1>
+  <div id="pills"></div>
+</header>
+<main>
+  <section class="card" id="run">
+    <h2>Run a task</h2>
+    <label>Task
+      <select id="kind">
+        <option value="parse">Parse names (read-only report)</option>
+        <option value="fix-names">Fix mislabelled .cbz (really RAR/7z)</option>
+        <option value="convert">Convert .cbr to .cbz</option>
+        <option value="tag-library">Tag from ComicVine</option>
+        <option value="sync-comicvine">Update ComicVine database</option>
+      </select>
+    </label>
+    <div id="pathbox">
+      <label>Folder <span id="pathshown" class="mono"></span></label>
+      <div id="crumbs"></div>
+      <ul id="dirs"></ul>
+      <div id="comiccount" class="muted"></div>
+    </div>
+    <div id="opts"></div>
+    <label class="check" id="applybox"><input type="checkbox" id="apply"> Apply changes <span class="muted">(unchecked = dry run, nothing is written)</span></label>
+    <div id="warn" class="warn" hidden></div>
+    <button id="start" class="primary">Start</button>
+    <div id="startmsg" class="muted"></div>
+  </section>
+
+  <section class="card" id="job">
+    <h2>Job <span id="jobstatus" class="badge"></span></h2>
+    <div id="jobmeta" class="muted"></div>
+    <pre id="log"></pre>
+    <button id="cancel" hidden>Cancel job</button>
+  </section>
+
+  <section class="card wide" id="results" hidden>
+    <h2>Results</h2>
+    <div id="chips"></div>
+    <table><thead id="thead"></thead><tbody id="rows"></tbody></table>
+    <div id="more" class="muted"></div>
+  </section>
+
+  <section class="card wide" id="resolve" hidden>
+    <h2>Resolve a file</h2>
+    <div class="mono" id="rfile"></div>
+    <div class="row">
+      <label>Series <input id="rseries"></label>
+      <label>Year <input id="ryear" size="5"></label>
+      <button id="rsearch">Search ComicVine</button>
+    </div>
+    <div id="rcands"></div>
+    <div class="row">
+      <label>Issue number <input id="rnumber" size="6" placeholder="blank = one-shot"></label>
+      <button id="rpreview">Preview</button>
+      <button id="rapply" class="primary" disabled>Apply to this file</button>
+      <button id="rclose">Close</button>
+    </div>
+    <pre id="rout"></pre>
+  </section>
+
+  <section class="card wide">
+    <h2>Recent jobs</h2>
+    <ul id="history"></ul>
+  </section>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

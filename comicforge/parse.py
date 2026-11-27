@@ -268,3 +268,21 @@ def parse_path(path):
     else:
         p.confidence = "medium"
     return p
+
+
+def scan(root, cancelled=None):
+    """Parse every comic under root. Returns rows (status = confidence) for reports."""
+    from . import convert
+    base = root if os.path.isdir(root) else os.path.dirname(root)
+    files = [root] if os.path.isfile(root) else [
+        f for f in convert.walk_library(root) if f.lower().endswith(COMIC_EXTS)]
+    rows = []
+    for path in files:
+        if cancelled and cancelled():
+            break
+        p = parse_path(path)
+        rows.append({"status": p.confidence, "path": os.path.relpath(path, base),
+                     "series": p.series, "number": p.number if p.number is not None else "",
+                     "year": p.year or "", "volume": p.volume or "", "title": p.title,
+                     "detail": "; ".join(p.notes)})
+    return rows

@@ -1,0 +1,270 @@
+"""Small web UI for comicforge: stdlib server, one password, one job at a time.
+
+This UI can rename, convert (deleting originals) and rewrite files in the library, so:
+  * it refuses to start without COMICFORGE_UI_PASSWORD (or _FILE), unless
+    COMICFORGE_UI_ALLOW_NO_AUTH=1 is set explicitly;
+  * every state-changing request needs the X-Requested-With header and, when the browser
+    sends one, an Origin matching the Host (a cross-site page cannot forge either);
+  * every path a request names is resolved inside the library root;
+  * file names are only ever rendered as text by the front end.
+"""
+import hmac
+import json
+import os
+import shutil
+import time
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from . import __version__, config, cvdb, jobs, parse, tagging
+
+STATIC = os.path.join(os.path.dirname(__file__), "static")
+TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+         ".css": "text/css; charset=utf-8"}
+CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+MAX_BODY = 64 * 1024
+
+
+class ApiError(Exception):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status, self.message = status, message
+
+
+def make_handler(manager, password, library):
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "comicforge"
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, fmt, *args):      # request lines only; never headers or bodies
+            if os.environ.get("COMICFORGE_UI_ACCESS_LOG"):
+                super().log_message(fmt, *args)
+
+        # ---- plumbing --------------------------------------------------
+        def _send(self, status, body, ctype, extra=None):
+            self.send_response(status)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Security-Policy", CSP)
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _json(self, obj, status=200):
+            self._send(status, json.dumps(obj).encode(), "application/json")
+
+        def _authed(self):
+            if password is None:
+                return True
+            header = self.headers.get("Authorization", "")
+            if header.startswith("Basic "):
+                try:
+                    import base64
+                    _, _, given = base64.b64decode(header[6:]).decode("utf-8").partition(":")
+                    if hmac.compare_digest(given.encode(), password.encode()):
+                        return True
+                except (ValueError, UnicodeDecodeError):
+                    pass
+            time.sleep(0.5)                      # blunt brute-force throttle
+            self._send(401, b"authentication required", "text/plain",
+                       {"WWW-Authenticate": 'Basic realm="comicforge", charset="UTF-8"'})
+            return False
+
+        def _guard_write(self):
+            if self.headers.get("X-Requested-With") != "comicforge":
+                raise ApiError(403, "missing X-Requested-With header")
+            origin = self.headers.get("Origin")
+            if origin:
+                host = self.headers.get("Host", "")
+                if urllib.parse.urlparse(origin).netloc != host:
+                    raise ApiError(403, "cross-origin request refused")
+
+        def _body(self):
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                raise ApiError(400, "bad Content-Length") from None
+            if n > MAX_BODY:
+                raise ApiError(413, "request too large")
+            if not n:
+                return {}
+            try:
+                data = json.loads(self.rfile.read(n))
+            except ValueError:
+                raise ApiError(400, "body is not JSON") from None
+            if not isinstance(data, dict):
+                raise ApiError(400, "body must be a JSON object")
+            return data
+
+        def _dispatch(self, method):
+            url = urllib.parse.urlparse(self.path)
+            q = {k: v[-1] for k, v in urllib.parse.parse_qs(url.query).items()}
+            path = url.path
+            if method == "GET" and path == "/healthz":
+                return self._send(200, b"ok", "text/plain")
+            if not self._authed():
+                return
+            try:
+                if method == "POST":
+                    self._guard_write()
+                if method == "GET" and not path.startswith("/api/"):
+                    return self._static(path)
+                result = self._route(method, path, q)
+            except ApiError as e:
+                return self._json({"error": e.message}, e.status)
+            except jobs.Busy as e:
+                return self._json({"error": str(e)}, 409)
+            except jobs.BadRequest as e:
+                return self._json({"error": str(e)}, 400)
+            except cvdb.SyncError as e:
+                return self._json({"error": config.redact(e)}, 409)
+            except Exception as e:  # noqa: BLE001 - never leak a traceback to the browser
+                self.log_error("unhandled %s: %s", type(e).__name__, config.redact(e))
+                return self._json({"error": "internal error"}, 500)
+            self._json(result)
+
+        def do_GET(self):
+            self._dispatch("GET")
+
+        def do_POST(self):
+            self._dispatch("POST")
+
+        def _static(self, path):
+            name = {"/": "index.html"}.get(path, path.lstrip("/"))
+            if name not in ("index.html", "app.js", "style.css"):
+                return self._send(404, b"not found", "text/plain")
+            with open(os.path.join(STATIC, name), "rb") as f:
+                self._send(200, f.read(), TYPES[os.path.splitext(name)[1]])
+
+        # ---- API -------------------------------------------------------
+        def _route(self, method, path, q):
+            parts = [p for p in path.split("/") if p][1:]      # drop "api"
+            if method == "GET":
+                if parts == ["status"]:
+                    return self._status()
+                if parts == ["jobs"]:
+                    return {"jobs": manager.list()}
+                if len(parts) == 2 and parts[0] == "jobs":
+                    return self._job(parts[1], q)
+                if len(parts) == 3 and parts[0] == "jobs" and parts[2] == "rows":
+                    return self._rows(parts[1], q)
+                if parts == ["browse"]:
+                    return self._browse(q.get("path", ""))
+                if parts == ["search"]:
+                    return self._search(q)
+            else:
+                if parts == ["jobs"]:
+                    body = self._body()
+                    return manager.start(body.get("kind", ""), body.get("params") or {}).meta()
+                if len(parts) == 3 and parts[0] == "jobs" and parts[2] == "cancel":
+                    return {"cancelled": manager.cancel(parts[1])}
+                if parts in (["preview"], ["apply"]):
+                    return self._resolve(parts[0] == "apply", self._body())
+            raise ApiError(404, "not found")
+
+        def _status(self):
+            return {
+                "version": __version__,
+                "library": {"path": library, "exists": os.path.isdir(library),
+                            "writable": os.access(library, os.W_OK)},
+                "comicvine": cvdb.status(),
+                "config": config.describe(),
+                "tools": {t: shutil.which(t) is not None for t in ("unrar", "7z", "unar")},
+                "active": manager.active(),
+            }
+
+        def _job(self, job_id, q):
+            j = manager.get(job_id)
+            if not j:
+                raise ApiError(404, "no such job")
+            since = max(int(q.get("since", 0) or 0), 0) if str(q.get("since", "0")).isdigit() else 0
+            return dict(j.meta(), log=j.lines[since:], next=len(j.lines))
+
+        def _rows(self, job_id, q):
+            j = manager.get(job_id)
+            if not j:
+                raise ApiError(404, "no such job")
+            rows = j.rows
+            counts = jobs._counts(rows)
+            if q.get("status"):
+                rows = [r for r in rows if r["status"] == q["status"]]
+            offset = int(q["offset"]) if q.get("offset", "").isdigit() else 0
+            limit = min(int(q["limit"]), 2000) if q.get("limit", "").isdigit() else 500
+            return {"total": len(rows), "counts": counts, "rows": rows[offset:offset + limit]}
+
+        def _browse(self, rel):
+            full = manager.resolve(rel)
+            if not os.path.isdir(full):
+                raise ApiError(400, "not a folder")
+            dirs, comics = [], 0
+            with os.scandir(full) as it:
+                for e in it:
+                    if e.name.startswith("."):
+                        continue
+                    if e.is_dir(follow_symlinks=False):
+                        dirs.append(e.name)
+                    elif e.name.lower().endswith(parse.COMIC_EXTS):
+                        comics += 1
+            rel = manager.relative(full)
+            return {"path": "" if rel == "." else rel,
+                    "parent": None if full == manager.root else ("" if os.path.dirname(rel) in ("", ".") else os.path.dirname(rel)),
+                    "dirs": sorted(dirs, key=str.lower), "comics": comics}
+
+        def _search(self, q):
+            series = (q.get("series") or "").strip()
+            if not series:
+                raise ApiError(400, "series is required")
+            year = int(q["year"]) if str(q.get("year", "")).isdigit() else None
+            conn = cvdb.connect()
+            try:
+                cands = cvdb.search_volumes(conn, series, year)[:30]
+            finally:
+                conn.close()
+            return {"candidates": [{k: c[k] for k in ("id", "name", "start_year", "publisher", "count_of_issues", "exact")}
+                                   for c in cands]}
+
+        def _resolve(self, write, body):
+            if write and manager.active():
+                raise ApiError(409, "a job is running; wait for it to finish")
+            full = manager.resolve(body.get("path", ""))
+            vid = body.get("volume_id")
+            if not str(vid).isdigit():
+                raise ApiError(400, "volume_id is required")
+            number = str(body.get("number") or "").strip() or None
+            try:
+                res = tagging.apply_volume(full, int(vid), number, run=write, scratch=manager.scratch)
+            except ValueError as e:
+                raise ApiError(400, str(e)) from None
+            out = {"status": res["status"], "wrote": bool(write and res["status"] == "matched")}
+            if res["status"] == "matched":
+                out["fields"] = res["fields"]
+            return out
+
+    return Handler
+
+
+def serve(host="0.0.0.0", port=8080, library=None):
+    library = os.path.realpath(library or os.environ.get("COMICFORGE_LIBRARY") or "/data")
+    if not os.path.isdir(library):
+        raise SystemExit(f"error: library folder {library} does not exist")
+    password = config.get("COMICFORGE_UI_PASSWORD") or None
+    if password is None:
+        if os.environ.get("COMICFORGE_UI_ALLOW_NO_AUTH") != "1":
+            raise SystemExit("error: set COMICFORGE_UI_PASSWORD (or COMICFORGE_UI_PASSWORD_FILE). "
+                             "This UI can modify and delete library files, so it will not start "
+                             "unauthenticated. To override on a trusted loopback, set COMICFORGE_UI_ALLOW_NO_AUTH=1.")
+        print("warning: running WITHOUT authentication", flush=True)
+    manager = jobs.Manager(library, scratch=os.environ.get("TMPDIR"))
+    srv = ThreadingHTTPServer((host, port), make_handler(manager, password, library))
+    srv.daemon_threads = True
+    print(f"comicforge UI on http://{host}:{port} (library: {library})", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    return srv

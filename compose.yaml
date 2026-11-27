@@ -1,5 +1,7 @@
-# One-shot tool, not a daemon. Run with:  docker compose run --rm comicforge convert /data --run
-# Every command that changes files is a dry run until --run is added.
+# Runs the web UI (port 8080). CLI still works alongside it:
+#   docker compose run --rm comicforge convert /data --run
+# Every command that changes files is a dry run until --run is added; the UI
+# does the same (dry run unless "Apply changes" is ticked).
 # Settings come from .env next to this file (see .env.example) or Dockhand's env section.
 services:
   comicforge:
@@ -15,6 +17,10 @@ services:
       COMICVINE_DUMP_URL: ${COMICVINE_DUMP_URL:-}
       METRON_API_TOKEN: ${METRON_API_TOKEN:-}
       COMICVINE_API_KEY: ${COMICVINE_API_KEY:-}
+      COMICFORGE_LIBRARY: /data
+      # Required: the UI refuses to start without it (it can modify and delete files).
+      COMICFORGE_UI_PASSWORD: ${COMICFORGE_UI_PASSWORD:?set COMICFORGE_UI_PASSWORD}
+      # COMICFORGE_UI_PASSWORD_FILE: /run/secrets/ui_password
       # File-based secrets win over the variables above; see the secrets block below.
       # METRON_API_TOKEN_FILE: /run/secrets/metron_api_token
     volumes:
@@ -25,8 +31,16 @@ services:
       - ${STATE_DIR:-${VOLUME_ROOT}/state}:/state
     # secrets:
     #   - metron_api_token
-    command: ["convert", "/data"]
-    restart: "no"
+    ports:
+      # Bind to a LAN address or put it behind your reverse proxy. Plain HTTP + Basic auth.
+      - "${UI_BIND:-127.0.0.1}:${UI_PORT:-8080}:8080"
+    command: ["serve"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
 # Optional: mount secrets from files (chmod 600) instead of passing env vars.
 # secrets:

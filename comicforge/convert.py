@@ -141,11 +141,14 @@ def fix_mislabelled(root, apply=False):
     return changes
 
 
-def convert_tree(root, apply=False, scratch_dir=None, keep_original=False, log=print):
+def convert_tree(root, apply=False, scratch_dir=None, keep_original=False, log=print, cancelled=None):
     results = []
     files = find_convertible(root)
     total = len(files)
     for i, src in enumerate(files, 1):
+        if cancelled and cancelled():
+            log("cancelled")
+            break
         if not apply:
             results.append(Result(src, "would-convert"))
             continue

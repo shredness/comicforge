@@ -10,7 +10,7 @@ redact() scrubs known secret values out of any text.
 import os
 
 # Secret settings. Everything here is masked by redact() and describe().
-SECRETS = ("METRON_API_TOKEN", "COMICVINE_API_KEY")
+SECRETS = ("METRON_API_TOKEN", "COMICVINE_API_KEY", "COMICFORGE_UI_PASSWORD")
 
 # Community mirror of the ComicVine database (same source CLU uses). Needs no
 # credentials. Override with COMICVINE_DUMP_URL.

@@ -42,4 +42,33 @@ PY
 comicforge tag "$L/Issue 1.cbz" --set Series=Smoke --set Number=007 --run >/dev/null
 comicforge info "$L/Issue 1.cbz" | grep -q '"Series": "Smoke"'
 comicforge info "$L/Issue 1.cbz" | grep -q '"PageCount": "3"'
+# 4. web UI: refuses to start unauthenticated, then serves with a password
+if COMICFORGE_UI_PASSWORD= timeout 5 comicforge serve --library "$W/lib" --port 8099 2>/dev/null; then
+  echo "serve started without a password"; exit 1
+fi
+COMICFORGE_UI_PASSWORD=smoke-pass comicforge serve --library "$W/lib" --port 8099 >/dev/null 2>&1 &
+SRV=$!
+python - <<'PY'
+import base64, json, time, urllib.error, urllib.request
+base = "http://127.0.0.1:8099"
+for _ in range(50):
+    try:
+        urllib.request.urlopen(base + "/healthz", timeout=1)
+        break
+    except OSError:
+        time.sleep(0.2)
+else:
+    raise SystemExit("ui did not start")
+try:
+    urllib.request.urlopen(base + "/api/status", timeout=3)
+    raise SystemExit("status served without auth")
+except urllib.error.HTTPError as e:
+    assert e.code == 401
+auth = "Basic " + base64.b64encode(b"u:smoke-pass").decode()
+d = json.load(urllib.request.urlopen(urllib.request.Request(base + "/api/status", headers={"Authorization": auth}), timeout=3))
+assert d["tools"] == {"unrar": True, "7z": True, "unar": True}, d["tools"]
+assert d["library"]["writable"], d["library"]
+assert "smoke-pass" not in json.dumps(d)
+PY
+kill $SRV
 echo "smoke ok"
