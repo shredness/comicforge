@@ -1,6 +1,6 @@
 # One-shot tool, not a daemon. Run with:  docker compose run --rm comicforge convert /data --run
 # Every command that changes files is a dry run until --run is added.
-# Set in your env / Dockhand: COMICS_DIR, SCRATCH_DIR, and optionally GHCR_OWNER, PUID, PGID.
+# Settings come from .env next to this file (see .env.example) or Dockhand's env section.
 services:
   comicforge:
     image: ghcr.io/${GHCR_OWNER:-shredness}/comicforge:latest
@@ -12,8 +12,21 @@ services:
       - /tmp:size=64m                      # HOME for the extractors
     environment:
       UMASK: "002"
+      COMICVINE_DUMP_URL: ${COMICVINE_DUMP_URL:-}
+      METRON_API_TOKEN: ${METRON_API_TOKEN:-}
+      COMICVINE_API_KEY: ${COMICVINE_API_KEY:-}
+      # File-based secrets win over the variables above; see the secrets block below.
+      # METRON_API_TOKEN_FILE: /run/secrets/metron_api_token
     volumes:
       - ${COMICS_DIR:?set COMICS_DIR to your comics folder}:/data
       - ${SCRATCH_DIR:?set SCRATCH_DIR to a local scratch folder}:/scratch
+      - ${STATE_DIR:?set STATE_DIR to a folder for the ComicVine database}:/state
+    # secrets:
+    #   - metron_api_token
     command: ["convert", "/data"]
     restart: "no"
+
+# Optional: mount secrets from files (chmod 600) instead of passing env vars.
+# secrets:
+#   metron_api_token:
+#     file: ./secrets/metron_api_token

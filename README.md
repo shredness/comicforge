@@ -16,8 +16,29 @@ comicforge fix-names PATH --run        # rename them to .cbr
 comicforge convert PATH                # list what would convert
 comicforge convert PATH --run --scratch /tmp
 comicforge info FILE.cbz               # print ComicInfo fields as JSON
-comicforge tag FILE.cbz --set Series=Binary --set Number=1 [--fill-blank]
+comicforge tag FILE.cbz --set Series=Binary --set Number=1 [--fill-blank] --run
+comicforge sync-comicvine [--check|--force]   # refresh the local ComicVine database
+comicforge lookup --series Binary --number 1 --year 2025
+comicforge tag-cv FILE.cbz --series Binary --number 1 --year 2025 [--volume-id N] --run
+comicforge status                      # database state + which settings are set (never prints secrets)
 ```
+
+`tag` and `tag-cv` are dry runs until `--run`. `tag-cv` writes only on a confident match: the series name must match a ComicVine volume token-for-token, and when several volumes share a name it uses the year (volume start year, or the issue's cover year) to pick one. If it still can't decide it writes nothing, lists the candidates, and you choose with `--volume-id`.
+
+## Configuration
+Copy `.env.example` to `.env` next to `compose.yaml`, fill it in, and `chmod 600 .env`. `.env` and `secrets/` are git-ignored, and CI fails if either is tracked.
+
+| Setting | Needed for | Notes |
+|---|---|---|
+| `COMICS_DIR`, `SCRATCH_DIR`, `STATE_DIR` | everything | host paths; `STATE_DIR` holds the ComicVine database (several GB) |
+| `PUID`, `PGID` | everything | default `99:100` (OMV `nobody:users`) |
+| `COMICVINE_DUMP_URL` | optional | the local ComicVine database needs **no credentials**; override only to use a different mirror |
+| `METRON_API_TOKEN` | Metron (not built yet) | token only; Metron's client dropped username/password |
+| `COMICVINE_API_KEY` | optional | live API lookups only, not the local database |
+
+Any setting also accepts `NAME_FILE=/path` (for example `METRON_API_TOKEN_FILE=/run/secrets/metron_api_token`). The file wins, and an unreadable file is an error. Output and logs never include secret values.
+
+The ComicVine database comes from a community mirror, not from ComicVine. Sync is probe-first (one HEAD request), downloads only when the mirror's version changed, verifies the archive and schema, and swaps the file in atomically, so a failed run leaves the installed copy alone. A daily host cron or Dockhand schedule running `sync-comicvine` is cheap.
 
 Conversion is all-or-nothing and the original is deleted only after the new CBZ reopens, passes a CRC test, and has at least as many pages as the source. Only dot-hidden names are skipped; folders starting with `_` are always included.
 

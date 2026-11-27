@@ -39,7 +39,7 @@ for n in (1, 2, 3):
 PY
 
 # 3. tag and read back
-comicforge tag "$L/Issue 1.cbz" --set Series=Smoke --set Number=007 >/dev/null
+comicforge tag "$L/Issue 1.cbz" --set Series=Smoke --set Number=007 --run >/dev/null
 comicforge info "$L/Issue 1.cbz" | grep -q '"Series": "Smoke"'
 comicforge info "$L/Issue 1.cbz" | grep -q '"PageCount": "3"'
 echo "smoke ok"
