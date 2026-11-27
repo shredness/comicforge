@@ -66,6 +66,23 @@ docker compose run --rm comicforge convert /data --run
 
 GHCR packages from a private repo are private: add `ghcr.io` as a registry with a token that has `read:packages`, or change the package visibility.
 
+## Metron
+
+Needs `METRON_API_TOKEN` (create it on your metron.cloud account page; username/password is no
+longer used). Metron allows at least 20 requests/minute and 5,000/day; on a 429 the client waits
+the `Retry-After` it is given (up to about 75 s) and otherwise stops with an error.
+
+```
+comicforge metron-lookup --series-id 1234 --number 5      # print ComicInfo, write nothing
+comicforge metron-lookup --series Binary --year 2025 --number 1
+comicforge tag-metron FILE.cbz --series-id 1234 --number 5 [--run]
+```
+
+`--series-id` is the Metron id from a folder's `cvinfo` (`series_id:`) or `series.json`
+(`metron_id`). Name lookups need an exact series name; same-name series are listed, never
+guessed. Notes carry `urn:metron:issue:<id>` (and the ComicVine urn when Metron knows it).
+Metron is not yet part of `tag-library` or the web UI; ComicVine stays the bulk source.
+
 ## Web UI
 
 `comicforge serve` (the default in `compose.yaml`) runs a small web page that wraps the same

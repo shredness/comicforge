@@ -4,7 +4,7 @@ import json
 import os
 import sys
 
-from . import comicinfo, config, convert, cvdb, parse, tagging
+from . import comicinfo, config, convert, cvdb, metron, parse, tagging
 
 
 def _cmd_fix_names(a):
@@ -161,6 +161,41 @@ def _cmd_tag_cv(a):
     return _apply(a, res["fields"])
 
 
+def _metron_match(a):
+    if not a.series and not a.series_id:
+        raise metron.MetronError("give --series or --series-id")
+    return metron.match(metron.Client(), a.series or "", a.number, year=a.year, series_id=a.series_id)
+
+
+def _cmd_metron_lookup(a):
+    try:
+        res = _metron_match(a)
+    except (metron.MetronError, config.ConfigError) as e:
+        print(f"error: {config.redact(e)}", file=sys.stderr)
+        return 1
+    if res["status"] == "matched":
+        print(json.dumps(res["fields"], indent=2, ensure_ascii=False))
+        return 0
+    print(f"{res['status']}: {a.series} #{a.number} {res.get('detail', '')}".rstrip(), file=sys.stderr)
+    _print_candidates(res.get("candidates", []))
+    if res["status"] == "ambiguous":
+        print("rerun with --series-id to choose one", file=sys.stderr)
+    return 2
+
+
+def _cmd_tag_metron(a):
+    try:
+        res = _metron_match(a)
+    except (metron.MetronError, config.ConfigError) as e:
+        print(f"error: {config.redact(e)}", file=sys.stderr)
+        return 1
+    if res["status"] != "matched":
+        print(f"{res['status']}: nothing written", file=sys.stderr)
+        _print_candidates(res.get("candidates", []))
+        return 2
+    return _apply(a, res["fields"])
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="comicforge")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -236,6 +271,24 @@ def main(argv=None):
     s.add_argument("--run", action="store_true")
     s.add_argument("--scratch")
     s.set_defaults(fn=_cmd_tag_cv)
+
+    def _metron_args(sp):
+        sp.add_argument("--series", help="series name (not needed with --series-id)")
+        sp.add_argument("--series-id", type=int, help="Metron series id (cvinfo 'series_id' / series.json metron_id)")
+        sp.add_argument("--number", help="issue number; omit for a one-shot")
+        sp.add_argument("--year", type=int, help="series start year, to pick between same-name series")
+
+    s = sub.add_parser("metron-lookup", help="find an issue on Metron and print its ComicInfo (needs METRON_API_TOKEN)")
+    _metron_args(s)
+    s.set_defaults(fn=_cmd_metron_lookup)
+
+    s = sub.add_parser("tag-metron", help="write an issue's Metron ComicInfo into FILE (dry run without --run)")
+    s.add_argument("file")
+    _metron_args(s)
+    s.add_argument("--fill-blank", action="store_true")
+    s.add_argument("--run", action="store_true")
+    s.add_argument("--scratch")
+    s.set_defaults(fn=_cmd_tag_metron)
 
     a = p.parse_args(argv)
     return a.fn(a)
