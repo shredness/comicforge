@@ -1,0 +1,19 @@
+# One-shot tool, not a daemon. Run with:  docker compose run --rm comicforge convert /data --run
+# Every command that changes files is a dry run until --run is added.
+# Set in your env / Dockhand: COMICS_DIR, SCRATCH_DIR, and optionally GHCR_OWNER, PUID, PGID.
+services:
+  comicforge:
+    image: ghcr.io/${GHCR_OWNER:-shredness}/comicforge:latest
+    user: "${PUID:-99}:${PGID:-100}"      # OMV: nobody:users
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=64m                      # HOME for the extractors
+    environment:
+      UMASK: "002"
+    volumes:
+      - ${COMICS_DIR:?set COMICS_DIR to your comics folder}:/data
+      - ${SCRATCH_DIR:?set SCRATCH_DIR to a local scratch folder}:/scratch
+    command: ["convert", "/data"]
+    restart: "no"
