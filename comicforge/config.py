@@ -8,6 +8,7 @@ Secrets never appear in output: describe() reports only set / not set, and
 redact() scrubs known secret values out of any text.
 """
 import os
+from urllib.parse import urlsplit
 
 # Secret settings. Everything here is masked by redact() and describe().
 SECRETS = ("METRON_API_TOKEN", "COMICVINE_API_KEY", "COMICFORGE_UI_PASSWORD")
@@ -49,8 +50,23 @@ def cv_db_path():
     return os.environ.get("COMICFORGE_CV_DB") or os.path.join(state_dir(), "comicvine.db")
 
 
+def _safe(fn):
+    try:
+        return fn()
+    except ConfigError as e:
+        return f"invalid: {e}"
+
+
 def dump_url():
-    return get("COMICVINE_DUMP_URL", DEFAULT_DUMP_URL) or DEFAULT_DUMP_URL
+    """The dump URL. A bare host or host/path gets https://; only http(s) is accepted."""
+    url = get("COMICVINE_DUMP_URL", DEFAULT_DUMP_URL) or DEFAULT_DUMP_URL
+    if "://" not in url:
+        url = "https://" + url.lstrip("/")
+    if not url.lower().startswith(("http://", "https://")):
+        raise ConfigError(f"COMICVINE_DUMP_URL must be an http(s) URL, got {url.split('://')[0]}://")
+    if urlsplit(url).path in ("", "/"):          # bare host: use the mirror's usual file name
+        url = url.rstrip("/") + "/localcv.zip"
+    return url
 
 
 def describe():
@@ -58,7 +74,7 @@ def describe():
     out = {
         "state_dir": state_dir(),
         "comicvine_db": cv_db_path(),
-        "comicvine_dump_url": dump_url(),
+        "comicvine_dump_url": _safe(dump_url),
     }
     for name in SECRETS:
         out[name] = {"status": "set" if source_of(name) != "unset" else "not set",

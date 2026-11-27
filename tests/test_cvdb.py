@@ -319,3 +319,14 @@ def test_status_never_prints_secrets(db, monkeypatch, capsys):
     cli.main(["status"])
     out = capsys.readouterr().out
     assert "super-secret-token" not in out and '"set"' in out
+
+
+def test_dump_url_accepts_bare_host_and_rejects_other_schemes(monkeypatch):
+    monkeypatch.setenv("COMICVINE_DUMP_URL", "localcv.nerdfirehurricane.com")
+    assert config.dump_url() == "https://localcv.nerdfirehurricane.com/localcv.zip"
+    monkeypatch.setenv("COMICVINE_DUMP_URL", "mirror.example/x/db.zip")
+    assert config.dump_url() == "https://mirror.example/x/db.zip"
+    monkeypatch.setenv("COMICVINE_DUMP_URL", "ftp://mirror.example/db.zip")
+    with pytest.raises(config.ConfigError):
+        config.dump_url()
+    assert "invalid" in config.describe()["comicvine_dump_url"]

@@ -51,7 +51,7 @@ def _apply(a, fields):
 def _cmd_sync(a):
     try:
         cvdb.sync(force=a.force, check_only=a.check)
-    except cvdb.SyncError as e:
+    except (cvdb.SyncError, config.ConfigError) as e:
         print(f"error: {config.redact(e)}", file=sys.stderr)
         return 1
     return 0
