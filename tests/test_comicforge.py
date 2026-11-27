@@ -177,3 +177,15 @@ def test_rar_fixture_is_valid_rar4(tmp_path):
     r = rarfile.RarFile(str(p))
     assert r.namelist() == ["w/001.jpg", "w/002.jpg"]
     assert r.read("w/002.jpg") == b"xyz" * 10  # rarfile verifies the CRC on read
+
+
+def test_extract_makes_pages_owner_accessible(tmp_path, monkeypatch):
+    d = tmp_path / "x"
+    (d / "w").mkdir(parents=True)
+    f = d / "w" / "001.jpg"
+    f.write_bytes(b"x")
+    os.chmod(f, 0o040)
+    os.chmod(d / "w", 0o500)
+    archive.make_owner_accessible(str(d))
+    assert os.stat(f).st_mode & 0o600 == 0o600
+    assert os.stat(d / "w").st_mode & 0o700 == 0o700

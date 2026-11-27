@@ -14,7 +14,8 @@ for i in 001 002 003; do head -c 2048 /dev/urandom > "$W/pages/$i.jpg"; done
 # wrapper folder.  Issue 3: a real RAR named .cbz.
 ( cd "$W/pages" && 7z a -t7z "$L/Issue 1.cbz" ./*.jpg >/dev/null )
 python /scripts/make_rar.py "$L/Issue 2.cbr" --pages 3 --wrap Wrapper
-python /scripts/make_rar.py "$L/Issue 3.cbz" --pages 3
+# mode 040: the owner has no permissions on the extracted pages
+python /scripts/make_rar.py "$L/Issue 3.cbz" --pages 3 --mode 40
 
 # 1. dry run must change nothing
 comicforge fix-names "$W/lib" | grep -q "2 mislabelled"

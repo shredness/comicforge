@@ -154,10 +154,26 @@ def extract(src, dest):
             continue
         short = max(expected - pages, 0) if expected is not None else 0
         if res.returncode == 0 and not short:
+            make_owner_accessible(dest)
             return True, ""
         last = f"{tool} incomplete (rc={res.returncode}, {pages} of {expected} pages)"
         _reset(dest)
     return False, last
+
+
+def make_owner_accessible(root):
+    """Give the owner rwx on dirs and rw on files under root.
+
+    RAR/7z can carry arbitrary stored Unix modes (e.g. 040), and the extractors
+    honour them, which leaves pages the converter itself cannot read.
+    """
+    for dirpath, dirs, files in os.walk(root):
+        for d in dirs:
+            p = os.path.join(dirpath, d)
+            os.chmod(p, os.stat(p).st_mode | 0o700)
+        for f in files:
+            p = os.path.join(dirpath, f)
+            os.chmod(p, os.stat(p).st_mode | 0o600)
 
 
 def flatten_single_wrapper(root):
