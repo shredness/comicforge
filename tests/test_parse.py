@@ -4,7 +4,7 @@ import zipfile
 import pytest
 
 from comicforge import cli, comicinfo, cvdb, parse
-from test_cvdb import build_db, config, env, make_cbz  # noqa: F401  (fixtures)
+from test_cvdb import build_db, config
 
 
 @pytest.mark.parametrize("name,series,number,year", [
