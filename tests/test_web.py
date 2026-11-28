@@ -280,3 +280,24 @@ def test_issue_list_for_picking(srv_ctx):
     assert code == 200 and [i["number"] for i in d["issues"]][:2] == ["1", "2"]
     assert d["issues"][0]["id"] == 100
     assert jcall(srv_ctx, "GET", "/api/issues?volume_id=abc")[0] == 400
+
+
+def test_pin_folder_tags_siblings_and_resolves_them(srv_ctx):
+    lib = srv_ctx["lib"]
+    folder = lib / "_Image" / "Odd Name"
+    for n in ("Weird Title 001.cbz", "Weird Title 002.cbz", "Weird Title - Volume 1.cbz"):
+        make_cbz(str(folder / n))
+    code, j = jcall(srv_ctx, "POST", "/api/jobs", {"kind": "tag-library", "params": {"path": "_Image"}})
+    orig = wait(srv_ctx, j["id"])["id"]
+    code, p = jcall(srv_ctx, "POST", "/api/pin", {"path": "_Image/Odd Name/Weird Title 001.cbz",
+                                                  "volume_id": 10, "source": "comicvine", "job_id": orig})
+    assert code == 200 and p["pinned"] == "_Image/Odd Name"
+    done = wait(srv_ctx, p["job"]["id"])
+    assert done["summary"]["tagged"] == 3                 # 001, 002, and "Volume 1" as issue 1
+    assert comicinfo.read_comicinfo(str(folder / "Weird Title 002.cbz"))["Number"] == "2"
+    code, r = jcall(srv_ctx, "GET", f"/api/jobs/{orig}/rows?status=resolved")
+    assert len(r["rows"]) == 3
+    code, e = jcall(srv_ctx, "POST", "/api/pin", {"path": "_Image/Odd Name/Weird Title 001.cbz", "volume_id": 11})
+    assert code == 409 and "already pinned" in e["error"]
+    code, e = jcall(srv_ctx, "POST", "/api/pin", {"path": "_Image/Mystery Thing 001.cbz", "volume_id": 10})
+    assert code == 409 and "container" in e["error"]

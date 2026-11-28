@@ -99,7 +99,7 @@ Rules worth knowing:
 ### When you already know the ComicVine ID
 
 - **One file:** in the web page, press **Resolve** on its row and paste the ID or URL into "Know the ComicVine ID?". An issue ID (`4000-…`) tags exactly that issue; a volume ID (`4050-…`) uses the issue number box. From the CLI, `tag-cv FILE --cv-id …`.
-- **A whole series:** put a `cvinfo` file in the series folder containing the volume URL (for example `https://comicvine.gamespot.com/binary/4050-12345/`). `tag-library` then pins every file below it to that volume.
+- **A whole series:** in **Fix one file**, choose the series and press **Use this series for the whole folder**. That writes the folder's `cvinfo` (marked as pinned by comicforge), tags every untagged file in it, marks them resolved, and returns you to your list. A pin you make is trusted even when the file names differ from the series name; a `cvinfo` left by other tools is not. Container folders (starting with `_`) and folders already pinned to another series are refused. By hand: put a `cvinfo` file in the series folder containing the volume URL (for example `https://comicvine.gamespot.com/binary/4050-12345/`). `tag-library` then pins every file below it to that volume.
 
 ### When nothing matches
 

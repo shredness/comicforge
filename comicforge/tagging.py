@@ -25,9 +25,13 @@ def plan_file(conn, path, hint_cache=None):
         return {"status": "hint-conflict", "parsed": p, "res": None,
                 "detail": "cvinfo and series.json name different volumes"}
     if hint["cv"]:
-        res = cvdb.match(p.series, p.number, year=p.year, volume_id=hint["cv"], conn=conn)
+        number = p.number
+        if number is None and p.volume:
+            # a folder pinned to one volume: "Series - Volume 2" means issue 2 of it
+            number = str(p.volume)
+        res = cvdb.match(p.series, number, year=p.year, volume_id=hint["cv"], conn=conn)
         vol = res.get("volume") or {}
-        if (res["status"] == "matched" and p.series_from == "file"
+        if (res["status"] == "matched" and p.series_from == "file" and not hint.get("pinned")
                 and not set(cvdb.tokens(p.series)) & set(cvdb.tokens(vol.get("name", "")))):
             return {"status": "volume-mismatch", "parsed": p, "res": res,
                     "detail": f"cvinfo says volume {hint['cv']} ({vol.get('name')}) "

@@ -1,7 +1,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const H = { "X-Requested-With": "comicforge", "Content-Type": "application/json" };
-const state = { rows: [], current: null, mode: null, kind: "parse", path: "", jobId: null, next: 0, filter: "", rowsFor: null, metron: false, cvInstalled: null, pick: null };
+const state = { returnTo: null, pickName: "", rows: [], current: null, mode: null, kind: "parse", path: "", jobId: null, next: 0, filter: "", rowsFor: null, metron: false, cvInstalled: null, pick: null };
 
 // Every file name and path in this page is untrusted text: it is only ever set via textContent.
 function el(tag, attrs, ...kids) {
@@ -215,7 +215,23 @@ async function poll() {
   if (j.summary && j.summary.result) m.append(metaRow("Result", typeof j.summary.result === "object" ? JSON.stringify(j.summary.result) : j.summary.result));
   $("cancel").hidden = j.status !== "running";
   if (j.status === "running" || j.status === "queued") { timer = setTimeout(poll, 1000); }
-  else { refreshHistory(); refreshStatus(); if (state.rowsFor !== j.id) { state.rowsFor = j.id; loadRows(); } }
+  else {
+    refreshHistory(); refreshStatus();
+    if (state.returnTo && j.params.resolve_in === state.returnTo) {
+      const back = state.returnTo, tagged = (j.summary && j.summary.tagged) || 0;
+      const left = countsText(Object.fromEntries(Object.entries(j.summary || {}).filter(([k]) => !["tagged", "skipped-has-comicinfo"].includes(k))));
+      state.returnTo = null;
+      watch(back);
+      setTimeout(async () => {
+        await loadRows();
+        const next = state.rows.find(fixable);
+        const msg = "Folder pinned: tagged " + tagged + " file" + (tagged === 1 ? "" : "s") + (left ? "; not matched: " + left : "") + ".";
+        if (next) { openResolve(next, false); $("rdone").textContent = msg; } else $("more").textContent = msg + " Nothing left to fix in this view.";
+      }, 400);
+      return;
+    }
+    if (state.rowsFor !== j.id) { state.rowsFor = j.id; loadRows(); }
+  }
 }
 
 // ---- results ------------------------------------------------------------------------
@@ -295,7 +311,7 @@ function openResolve(r, manual) {
   const volm = /\b(?:vol(?:ume)?\.?|v)\s*0*(\d{1,3})\b/i.exec(r.path.split("/").pop());
   $("rseries").value = r.series || ""; $("ryear").value = r.year || "";
   $("rnumber").value = r.number !== undefined && r.number !== "" ? r.number : (volm ? volm[1] : "");
-  $("rissues").hidden = true; $("rissues").replaceChildren();
+  $("rissues").hidden = true; $("rissues").replaceChildren(); $("pinrow").hidden = true;
   $("rcands").replaceChildren(); $("rout").textContent = ""; $("rapply").disabled = true; $("rcvid").value = "";
   closeManual(); if (manual) openManual();
   markCurrent();
@@ -308,9 +324,29 @@ async function rsearch() {
     if (!d.candidates.length) box.append(el("div", { class: "muted" }, "No matching series. Try a shorter name."));
     for (const c of d.candidates) {
       const radio = el("input", { type: "radio", name: "cand", value: c.id });
-      radio.addEventListener("change", () => { state.pick = c.id; $("rapply").disabled = true; $("rout").textContent = ""; loadIssues(c); });
+      radio.addEventListener("change", () => { state.pick = c.id; state.pickName = c.name + " (" + c.start_year + ")"; $("rapply").disabled = true; $("rout").textContent = ""; loadIssues(c); syncPin(); });
       box.append(el("label", {}, radio, el("span", {}, `${c.name} (${c.start_year}), ${c.publisher || "unknown publisher"}, ${c.count_of_issues} issues${c.exact ? ", exact name" : ""}`), el("span", { class: "id" }, "id " + c.id)));
     }
+  } catch (e) { $("rout").textContent = e.message; }
+}
+function folderOf(path) { const i = path.lastIndexOf("/"); return i < 0 ? "" : path.slice(0, i); }
+function syncPin() {
+  const path = $("rfile").dataset.path || "", folder = folderOf(path), name = folder.split("/").pop() || "";
+  const container = !folder || name.startsWith("_");
+  $("pinrow").hidden = !state.pick;
+  $("rpin").disabled = container;
+  const siblings = state.rows.filter((r) => folderOf(r.path) === folder && fixable(r)).length;
+  $("pinhint").textContent = container
+    ? "Not available here: " + (name || "the library root") + " holds different series."
+    : "Pins /" + folder + " to " + state.pickName + " and tags its untagged files" + (siblings > 1 ? " (" + siblings + " in this list)." : ".");
+}
+async function pinFolder() {
+  const folder = folderOf($("rfile").dataset.path);
+  if (!confirm("Pin /" + folder + " to " + state.pickName + " and tag every untagged file in it?")) return;
+  try {
+    const d = await api("POST", "/api/pin", { path: $("rfile").dataset.path, volume_id: state.pick, source: $("rsource").value, job_id: state.jobId });
+    state.returnTo = state.jobId;
+    watch(d.job.id);
   } catch (e) { $("rout").textContent = e.message; }
 }
 async function loadIssues(c) {
@@ -435,7 +471,7 @@ $("apply").addEventListener("change", syncApplyUI);
 $("start").addEventListener("click", start);
 $("cancel").addEventListener("click", async () => { await api("POST", "/api/jobs/" + state.jobId + "/cancel"); });
 $("rsearch").addEventListener("click", rsearch);
-$("rsource").addEventListener("change", () => { state.pick = null; $("rcands").replaceChildren(); $("rissues").hidden = true; $("rapply").disabled = true; });
+$("rsource").addEventListener("change", () => { state.pick = null; $("rcands").replaceChildren(); $("rissues").hidden = true; $("pinrow").hidden = true; $("rapply").disabled = true; });
 $("rpreview").addEventListener("click", () => rcall("preview"));
 $("medit").addEventListener("click", () => ($("mform").hidden ? openManual() : closeManual()));
 $("mpreview").addEventListener("click", () => mcall(false));
@@ -443,6 +479,7 @@ $("msave").addEventListener("click", () => mcall(true));
 $("rcvid").addEventListener("input", () => { $("rapply").disabled = true; $("rout").textContent = ""; });
 $("rapply").addEventListener("click", () => rcall("apply"));
 $("rclose").addEventListener("click", closeResolve);
+$("rpin").addEventListener("click", pinFolder);
 $("rskip").addEventListener("click", () => {
   const i = state.rows.findIndex((x) => x.path === state.current);
   const next = state.rows.slice(i + 1).concat(state.rows.slice(0, i)).find(fixable);

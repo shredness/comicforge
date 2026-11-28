@@ -150,6 +150,9 @@ tr.current td { background: #1d2a3d; } tr.current { outline: 1px solid var(--cya
 .issue { display: grid; grid-template-columns: 4.5rem 1fr auto; gap: .6rem; align-items: baseline; text-align: left; padding: .35rem .6rem; font-size: .86rem; background: transparent; border-color: var(--line-soft); }
 .issue span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .issue[aria-pressed="true"] { border-color: var(--cyan); background: #16283a; }
+.pinrow { display: grid; gap: .3rem; margin: .4rem 0 .2rem; }
+button.pin { justify-self: start; border-color: var(--yellow); color: var(--yellow); }
+button.pin:hover:not(:disabled) { border-color: var(--yellow); background: #231d0c; }
 .out { margin: .6rem 0 0; padding: .7rem .85rem; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font: .8rem/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; min-height: 0; }
 .out:empty { display: none; }
 

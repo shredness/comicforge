@@ -201,10 +201,11 @@ def folder_hint(path):
 def _read_hint(folder):
     """ComicVine volume id (and Metron series id) written into one folder by Mylar/CLU."""
     cv = metron = None
-    conflict = False
+    conflict = pinned = False
     try:
         with open(os.path.join(folder, "cvinfo"), encoding="utf-8", errors="replace") as f:
             text = f.read()
+        pinned = PIN_MARK in text
         m = _CV_ID.search(text)
         cv = int(m.group(1)) if m else None
         m = re.search(r"^\s*series_id\s*:\s*(\d+)", text, re.M)
@@ -223,7 +224,54 @@ def _read_hint(folder):
         metron = metron or (int(mid) if mid.isdigit() else None)
     except (OSError, ValueError, AttributeError):
         pass
-    return {"cv": cv, "metron": metron, "conflict": conflict}
+    return {"cv": cv, "metron": metron, "conflict": conflict, "pinned": pinned}
+
+
+PIN_MARK = "# pinned with comicforge"
+
+
+class PinError(Exception):
+    pass
+
+
+def pin_folder(folder, source, ident):
+    """Write (or update) a folder's cvinfo so everything below it uses one series.
+
+    source 'comicvine' writes the volume URL; 'metron' writes 'series_id: N'. The other
+    source's line, if any, is kept. Refuses '_' container folders and a folder already
+    pinned to a different series (by cvinfo or series.json). Returns the cvinfo path.
+    """
+    name = os.path.basename(os.path.normpath(folder))
+    if name.startswith("_"):
+        raise PinError(f"{name} is a container folder (it starts with _); its files are different series. "
+                       "Move the file into its own series folder first, or fix it on its own.")
+    cur = _read_hint(folder)
+    have = cur["cv"] if source == "comicvine" else cur["metron"]
+    if cur["conflict"]:
+        raise PinError("this folder's cvinfo and series.json already disagree; fix them by hand first")
+    if have and have != int(ident):
+        raise PinError(f"this folder is already pinned to {'ComicVine volume 4050-' if source == 'comicvine' else 'Metron series '}"
+                       f"{have}. Edit or delete its cvinfo/series.json if that is wrong.")
+    path = os.path.join(folder, "cvinfo")
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+    except FileNotFoundError:
+        lines = []
+    if source == "comicvine":
+        lines = [ln for ln in lines if not _CV_ID.search(ln)]
+        lines.insert(0, f"https://comicvine.gamespot.com/volume/4050-{int(ident)}/")
+    elif source == "metron":
+        lines = [ln for ln in lines if not re.match(r"^\s*series_id\s*:", ln)]
+        lines.append(f"series_id: {int(ident)}")
+    else:
+        raise PinError(f"unknown source {source!r}")
+    lines = [ln for ln in lines if ln.strip() != PIN_MARK] + [PIN_MARK]
+    tmp = path + ".comicforge-tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    os.replace(tmp, path)
+    return path
 
 
 def volume_hint(path, cache=None):
@@ -246,7 +294,7 @@ def volume_hint(path, cache=None):
         if hint["cv"] or hint["metron"] or hint["conflict"]:
             return dict(hint, folder=d)
         d = os.path.dirname(d)
-    return {"cv": None, "metron": None, "conflict": False, "folder": ""}
+    return {"cv": None, "metron": None, "conflict": False, "pinned": False, "folder": ""}
 
 
 def parse_path(path):

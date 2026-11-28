@@ -309,3 +309,38 @@ def test_scan_reports_metadata_state(tmp_path):
     assert rows["Old 001.cbr"]["status"] == "needs-convert"
     assert rows["Broken 001.cbz"]["status"] == "unreadable"
     assert rows["Plain 001.cbz"]["name"] == "high"
+
+
+def test_pin_folder_writes_updates_and_refuses(tmp_path):
+    import pytest
+    from comicforge import parse
+    d = tmp_path / "Binary"
+    d.mkdir()
+    parse.pin_folder(str(d), "comicvine", 10)
+    assert parse._read_hint(str(d))["cv"] == 10
+    parse.pin_folder(str(d), "metron", 5)                 # adds Metron, keeps ComicVine
+    h = parse._read_hint(str(d))
+    assert h["cv"] == 10 and h["metron"] == 5
+    parse.pin_folder(str(d), "comicvine", 10)             # same series again is fine
+    with pytest.raises(parse.PinError, match="already pinned"):
+        parse.pin_folder(str(d), "comicvine", 11)
+    c = tmp_path / "___Misc"
+    c.mkdir()
+    with pytest.raises(parse.PinError, match="container"):
+        parse.pin_folder(str(c), "comicvine", 10)
+
+
+def test_foreign_cvinfo_still_guarded_but_own_pin_trusted(tmp_path, env):
+    import os
+    from comicforge import config, parse, tagging
+    from test_cvdb import build_db, make_cbz
+    os.makedirs(env, exist_ok=True)
+    build_db(config.cv_db_path())
+    a, b = tmp_path / "A", tmp_path / "B"
+    for d in (a, b):
+        d.mkdir()
+        make_cbz(str(d / "Weird Title 001.cbz"))
+    (a / "cvinfo").write_text("https://comicvine.gamespot.com/x/4050-10/\n")        # e.g. left by Mylar
+    parse.pin_folder(str(b), "comicvine", 10)
+    assert tagging.tag_tree(str(a))[1] == {"volume-mismatch": 1}
+    assert tagging.tag_tree(str(b))[1] == {"would-tag": 1}

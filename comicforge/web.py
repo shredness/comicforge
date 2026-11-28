@@ -171,6 +171,8 @@ def make_handler(manager, password, library):
                     return self._resolve(parts[0] == "apply", self._body())
                 if parts == ["edit"]:
                     return self._edit(self._body())
+                if parts == ["pin"]:
+                    return self._pin(self._body())
             raise ApiError(404, "not found")
 
         def _status(self):
@@ -260,6 +262,24 @@ def make_handler(manager, password, library):
                 return {"issues": cvdb.list_issues(conn, int(vid))}
             finally:
                 conn.close()
+
+        def _pin(self, body):
+            if manager.active():
+                raise ApiError(409, "a job is running; wait for it to finish")
+            full = manager.resolve(body.get("path", ""))
+            folder = full if os.path.isdir(full) else os.path.dirname(full)
+            vid, source = str(body.get("volume_id") or ""), body.get("source") or "comicvine"
+            if not vid.isdigit() or source not in ("comicvine", "metron"):
+                raise ApiError(400, "choose a series first")
+            try:
+                parse.pin_folder(folder, source, int(vid))
+            except parse.PinError as e:
+                raise ApiError(409, str(e)) from None
+            params = {"path": manager.relative(folder), "run": True, "resolve_in": body.get("job_id") or ""}
+            if source == "metron":
+                params["metron"] = True
+            job = manager.start("tag-library", params)
+            return {"pinned": manager.relative(folder), "job": job.meta()}
 
         def _cbz(self, rel):
             full = manager.resolve(rel)

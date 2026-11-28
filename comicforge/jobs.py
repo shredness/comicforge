@@ -248,6 +248,13 @@ class Manager:
         finally:
             conn.close()
         job.rows = self._rebase(job, rows)
+        origin = job.params.get("resolve_in")
+        if origin and job.params.get("run"):
+            n = 0
+            for r in job.rows:
+                if r["status"] == "tagged" and self.mark_resolved(origin, r["path"], "tagged with its folder (" + (r.get("source") or "comicvine") + ")"):
+                    n += 1
+            job.log(f"marked {n} file(s) resolved in job {origin}")
         job.rows, job.summary = rows, dict(counts, had_failures=failed)
 
 
