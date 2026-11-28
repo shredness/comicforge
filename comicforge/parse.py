@@ -30,6 +30,15 @@ _LEADING_WORD = {"no", "no.", "nr", "issue", "iss", "iss.", "#"}
 FORMAT_WORDS = {"tpb", "gn", "hc", "ogn", "sc"}      # edition labels, not part of the ComicVine name
 _BARE_YEAR = re.compile(r"^(?:19|20)\d{2}$")
 _CV_ID = re.compile(r"4050-(\d+)")
+# Folders that split ONE series (by year or volume), so a cvinfo above them still applies:
+# "2015", "2025 Series", "2016-2018", "(2016)", "Vol 2", "v3".
+_SPLIT_FOLDER = re.compile(
+    r"^(?:(?:19|20)\d{2}(?:\s*(?:series|[-\u2013]\s*(?:(?:19|20)\d{2}|present)))?"
+    r"|\((?:19|20)\d{2}\)|(?:vol(?:ume)?\.?|v)\s*\d{1,3})$", re.I)
+
+
+def is_split_folder(name):
+    return bool(_SPLIT_FOLDER.match(name.strip()))
 
 
 @dataclass
@@ -245,6 +254,16 @@ def pin_folder(folder, source, ident):
     if name.startswith("_"):
         raise PinError(f"{name} is a container folder (it starts with _); its files are different series. "
                        "Move the file into its own series folder first, or fix it on its own.")
+    try:
+        subs = sorted(e.name for e in os.scandir(folder)
+                      if e.is_dir(follow_symlinks=False) and not e.name.startswith(".")
+                      and not is_split_folder(e.name))
+    except OSError:
+        subs = []
+    if subs:
+        shown = ", ".join(subs[:3]) + (f" and {len(subs) - 3} more" if len(subs) > 3 else "")
+        raise PinError(f"{name} holds other series folders ({shown}), so one series can't cover it. "
+                       "Pin each series folder instead.")
     cur = _read_hint(folder)
     have = cur["cv"] if source == "comicvine" else cur["metron"]
     if cur["conflict"]:
@@ -275,12 +294,17 @@ def pin_folder(folder, source, ident):
 
 
 def volume_hint(path, cache=None):
-    """Nearest folder above path with a cvinfo/series.json that names a ComicVine volume.
+    """The cvinfo/series.json that applies to path, if any.
 
-    The search stops at the first underscore folder: a cvinfo sitting in ___Misc or in a
-    publisher/creator container describes none of the series beneath it.
+    A cvinfo covers its own folder's files and year/volume split folders below it
+    ("Series/2015/", "Series/Vol 2/"). It does NOT reach through a named subfolder:
+    a cvinfo in a character folder like "Batman/" says nothing about
+    "Batman/Detective Comics/". Such a cvinfo is reported in 'ignored' instead.
+    The search also stops at the first underscore container folder.
     """
+    none = {"cv": None, "metron": None, "conflict": False, "pinned": False, "folder": "", "ignored": ""}
     d = os.path.dirname(path)
+    crossed = ""            # first named (non-split) folder passed on the way up
     while d and d != os.path.dirname(d):
         name = os.path.basename(d)
         if not name or name.startswith("_"):
@@ -292,9 +316,13 @@ def volume_hint(path, cache=None):
             if cache is not None:
                 cache[d] = hint
         if hint["cv"] or hint["metron"] or hint["conflict"]:
-            return dict(hint, folder=d)
+            if crossed:
+                return dict(none, ignored=f"cvinfo in {name}/ ignored: it covers more than one series ({crossed}/ is below it)")
+            return dict(hint, folder=d, ignored="")
+        if not crossed and not is_split_folder(name):
+            crossed = name
         d = os.path.dirname(d)
-    return {"cv": None, "metron": None, "conflict": False, "pinned": False, "folder": ""}
+    return none
 
 
 def parse_path(path):
@@ -352,19 +380,26 @@ def scan(root, cancelled=None):
     base = root if os.path.isdir(root) else os.path.dirname(root)
     files = [root] if os.path.isfile(root) else [
         f for f in convert.walk_library(root) if f.lower().endswith(COMIC_EXTS)]
-    rows = []
+    rows, hints = [], {}
     for path in files:
         if cancelled and cancelled():
             break
         p = parse_path(path)
         state, by, info = metadata_state(path)
+        h = volume_hint(path, hints)
+        if h["conflict"]:
+            pin = "conflict"
+        elif h["cv"] or h["metron"]:
+            pin = "pinned" if h["pinned"] else "cvinfo"
+        else:
+            pin = "ignored" if h["ignored"] else ""
         detail = info.get("error") if state == "unreadable" else (
             "missing Series or Number" if state == "tagged" and not (info.get("Series") and info.get("Number")) else "")
-        if p.notes:
-            detail = "; ".join(x for x in [detail] + p.notes if x)
+        if p.notes or h["ignored"]:
+            detail = "; ".join(x for x in [detail, h["ignored"]] + p.notes if x)
         rows.append({"status": state, "path": os.path.relpath(path, base),
                      "series": p.series, "number": p.number if p.number is not None else "",
-                     "year": p.year or "", "name": p.confidence, "tagged_by": by,
+                     "year": p.year or "", "name": p.confidence, "tagged_by": by, "series_id": pin,
                      "tagged_series": info.get("Series", "") if state == "tagged" else "",
                      "detail": detail})
     return rows

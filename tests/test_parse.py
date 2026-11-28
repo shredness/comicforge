@@ -344,3 +344,60 @@ def test_foreign_cvinfo_still_guarded_but_own_pin_trusted(tmp_path, env):
     parse.pin_folder(str(b), "comicvine", 10)
     assert tagging.tag_tree(str(a))[1] == {"volume-mismatch": 1}
     assert tagging.tag_tree(str(b))[1] == {"would-tag": 1}
+
+
+def test_cvinfo_does_not_reach_through_named_subfolders(tmp_path):
+    from comicforge import parse
+    bat = tmp_path / "Batman"
+    for sub in ("Batman (2016)/2016", "Detective Comics", "Batman (2016)/Vol 2"):
+        (bat / sub).mkdir(parents=True)
+    (bat / "cvinfo").write_text("https://comicvine.gamespot.com/x/4050-1/\n")
+    loose = str(bat / "Batman 001.cbz")
+    nested = str(bat / "Detective Comics" / "Detective Comics 001.cbz")
+    deep = str(bat / "Batman (2016)" / "2016" / "Batman 001.cbz")
+    assert parse.volume_hint(loose)["cv"] == 1                       # its own folder: applies
+    h = parse.volume_hint(nested)
+    assert h["cv"] is None and "Detective Comics/" in h["ignored"]
+    assert parse.volume_hint(deep)["cv"] is None                     # passes through "Batman (2016)"
+    (bat / "Batman (2016)" / "cvinfo").write_text("https://comicvine.gamespot.com/x/4050-2/\n")
+    assert parse.volume_hint(deep)["cv"] == 2                         # 2016/ is a split folder
+    assert parse.volume_hint(str(bat / "Batman (2016)" / "Vol 2" / "x.cbz"))["cv"] == 2
+
+
+def test_split_folder_names():
+    from comicforge import parse
+    for ok in ("2015", "2025 Series", "2016-2018", "2019 - present", "(2016)", "Vol 2", "v3", "Volume 12"):
+        assert parse.is_split_folder(ok), ok
+    for no in ("Batman", "Detective Comics", "Batman (2016)", "2025 Binary", "Covers"):
+        assert not parse.is_split_folder(no), no
+
+
+def test_pin_refuses_folder_holding_other_series(tmp_path):
+    import pytest
+    from comicforge import parse
+    bat = tmp_path / "Batman"
+    (bat / "Detective Comics").mkdir(parents=True)
+    (bat / "2016").mkdir()
+    with pytest.raises(parse.PinError, match="Detective Comics"):
+        parse.pin_folder(str(bat), "comicvine", 1)
+    only_years = tmp_path / "Monstress"
+    (only_years / "2015").mkdir(parents=True)
+    parse.pin_folder(str(only_years), "comicvine", 1)               # year splits are fine
+
+
+def test_check_comics_reports_folder_pin(tmp_path):
+    import zipfile
+    from comicforge import parse
+    def cbz(p):
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(p, "w") as z:
+            z.writestr("1.jpg", b"x")
+    cbz(tmp_path / "Batman" / "Detective Comics" / "Detective Comics 001.cbz")
+    cbz(tmp_path / "Monstress" / "Monstress 001.cbz")
+    cbz(tmp_path / "Plain" / "Plain 001.cbz")
+    (tmp_path / "Batman" / "cvinfo").write_text("4050-1\n")
+    parse.pin_folder(str(tmp_path / "Monstress"), "comicvine", 7)
+    rows = {r["path"].split("/")[0]: r for r in parse.scan(str(tmp_path))}
+    assert rows["Batman"]["series_id"] == "ignored" and "more than one series" in rows["Batman"]["detail"]
+    assert rows["Monstress"]["series_id"] == "pinned"
+    assert rows["Plain"]["series_id"] == ""

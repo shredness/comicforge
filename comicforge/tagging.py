@@ -46,7 +46,8 @@ def plan_file(conn, path, hint_cache=None):
         return {"status": "matched", "parsed": p, "res": res, "detail": ""}
     cands = "; ".join(f"{c['id']}:{c['name']} ({c['start_year']})"
                       for c in res.get("candidates", [])[:3])
-    return {"status": res["status"], "parsed": p, "res": res, "detail": res.get("detail") or cands}
+    detail = "; ".join(x for x in (res.get("detail") or cands, hint.get("ignored")) if x)
+    return {"status": res["status"], "parsed": p, "res": res, "detail": detail}
 
 
 FALLBACK_FROM = ("ambiguous", "no-volume", "no-issue")

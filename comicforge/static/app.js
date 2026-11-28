@@ -256,10 +256,10 @@ async function loadRows() {
   const tag = d.rows.length && "volume_id" in d.rows[0];
   const check = d.rows.length && "tagged_by" in d.rows[0];
   let cols = tag ? ["status", "path", "series", "number", "year", "cv_series", "source", "detail"]
-    : check ? ["status", "path", "tagged_by", "tagged_series", "series", "number", "year", "name", "detail"]
+    : check ? ["status", "path", "tagged_by", "tagged_series", "series_id", "series", "number", "year", "name", "detail"]
     : ["status", "path", "series", "number", "year", "detail"];
   cols = cols.filter((c) => c === "status" || c === "path" || d.rows.some((r) => r[c] !== undefined && r[c] !== ""));
-  $("thead").replaceChildren(el("tr", {}, ...cols.map((c) => el("th", {}, ({ cv_series: "matched series", tagged_by: "tagged by", tagged_series: "tagged as", name: "name reads", series: check ? "name: series" : "series" })[c] || c)), tag || check ? el("th", {}, "") : null));
+  $("thead").replaceChildren(el("tr", {}, ...cols.map((c) => el("th", {}, ({ cv_series: "matched series", tagged_by: "tagged by", tagged_series: "tagged as", series_id: "folder pin", name: "name reads", series: check ? "name: series" : "series" })[c] || c)), tag || check ? el("th", {}, "") : null));
   state.rows = d.rows;
   const body = $("rows"); body.replaceChildren();
   for (const r of d.rows) {

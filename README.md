@@ -91,7 +91,7 @@ comicforge serve [--port 26642] [--library DIR]
 Rules worth knowing:
 
 - The series name must match a ComicVine volume token-for-token. When several volumes share a name, the year (volume start year or the issue's cover year) or a folder's start-year hint decides; if it still can't, nothing is written.
-- A folder's `cvinfo` (a ComicVine volume URL) or `series.json` (`comicid`, `metron_id`) pins the volume exactly. Those hints stop at the first `_` folder, because a `cvinfo` in a publisher or misc container describes nothing beneath it.
+- A folder's `cvinfo` (a ComicVine volume URL) or `series.json` (`comicid`, `metron_id`) pins the volume exactly, for the files in that folder and in year/volume split folders below it (`2015/`, `2025 Series/`, `Vol 2/`). It does not reach through a named subfolder: a `cvinfo` in a character folder like `Batman/` says nothing about `Batman/Detective Comics/`, and **Check comics** reports it as ignored. Hints also stop at the first `_` folder (publisher, creator, misc containers). Pinning refuses a folder that holds other series folders.
 - Files with no issue number match only single-issue volumes (one-shots, graphic novels). A `v01`-style trade name is not guessed and lands in the report.
 - Folders starting with `_` are containers, never series names, and are never skipped. Only dot-hidden names are skipped.
 - `Volume` in the tag is the series start year, matching CLU, so files tagged by either tool agree.
