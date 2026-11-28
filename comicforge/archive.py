@@ -202,7 +202,44 @@ def open_zip_for_write(dest, scratch_dir=None, compression=zipfile.ZIP_DEFLATED)
     try:
         with zipfile.ZipFile(tmp, "w", compression) as zf:
             yield zf
-        shutil.move(tmp, dest)
+        place_file(tmp, dest)
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)
+
+
+def place_file(src, dest):
+    """Atomically put src at dest, which may be on another filesystem and owned by someone else.
+
+    Copies into a hidden temp file beside dest (sequential writes only), fsyncs it, then
+    renames it over dest. Never writes into dest in place, and never changes the owner,
+    mode or times of a file it does not own: a rename needs write access to the folder only.
+    If anything fails, dest is untouched and the temp file is removed.
+    """
+    folder = os.path.dirname(os.path.abspath(dest))
+    try:
+        mode = os.stat(dest).st_mode & 0o777
+    except FileNotFoundError:
+        mode = None
+    fd, part = tempfile.mkstemp(prefix=".comicforge-", suffix=".part", dir=folder)
+    try:
+        with os.fdopen(fd, "wb") as out, open(src, "rb") as inp:
+            shutil.copyfileobj(inp, out, 1024 * 1024)
+            out.flush()
+            os.fsync(out.fileno())
+        if mode is not None:
+            try:
+                os.chmod(part, mode)          # our own new file, so this is allowed
+            except OSError:
+                pass
+        os.replace(part, dest)
+    except BaseException:
+        try:
+            os.remove(part)
+        except OSError:
+            pass
+        raise
+    try:
+        os.remove(src)
+    except OSError:
+        pass

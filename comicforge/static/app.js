@@ -208,7 +208,7 @@ async function poll() {
   if (!["sync-comicvine", "parse"].includes(j.kind)) m.append(metaRow("Mode", j.params.run ? "Applied" : "Dry run", j.params.run ? "apply" : "dry"));
   if (j.started) m.append(metaRow("Started", ago(j.started)));
   if (j.started) m.append(metaRow(j.ended ? "Took" : "Running for", took(j.started, j.ended)));
-  if (j.summary && j.summary.error) m.append(metaRow("Error", j.summary.error, "apply"));
+  if (j.summary && typeof j.summary.error === "string") m.append(metaRow("Error", j.summary.error, "apply"));
   if (j.summary && j.summary.result) m.append(metaRow("Result", typeof j.summary.result === "object" ? JSON.stringify(j.summary.result) : j.summary.result));
   $("cancel").hidden = j.status !== "running";
   if (j.status === "running" || j.status === "queued") { timer = setTimeout(poll, 1000); }

@@ -189,3 +189,40 @@ def test_extract_makes_pages_owner_accessible(tmp_path, monkeypatch):
     archive.make_owner_accessible(str(d))
     assert os.stat(f).st_mode & 0o600 == 0o600
     assert os.stat(d / "w").st_mode & 0o700 == 0o700
+
+
+def test_place_file_replaces_atomically_without_touching_foreign_metadata(tmp_path, monkeypatch):
+    import os
+    from comicforge import archive
+    dest = tmp_path / "lib" / "a.cbz"
+    dest.parent.mkdir()
+    dest.write_bytes(b"old")
+    src = tmp_path / "new.cbz"
+    src.write_bytes(b"new contents")
+    # simulate a file owned by someone else: any attempt to chmod/utime the destination fails
+    real_chmod, real_utime = os.chmod, os.utime
+    def guard(path, *a, **k):
+        if os.path.abspath(str(path)) == str(dest):
+            raise PermissionError(1, "Operation not permitted")
+        return (real_chmod if guard.which == "chmod" else real_utime)(path, *a, **k)
+    guard.which = "chmod"
+    monkeypatch.setattr(os, "chmod", guard)
+    monkeypatch.setattr(os, "utime", lambda p, *a, **k: guard(p, *a, **k))
+    archive.place_file(str(src), str(dest))
+    assert dest.read_bytes() == b"new contents" and not src.exists()
+    assert not [f for f in os.listdir(dest.parent) if f.endswith(".part")]
+
+
+def test_place_file_failure_leaves_dest_untouched(tmp_path, monkeypatch):
+    import os
+    import pytest
+    from comicforge import archive
+    dest = tmp_path / "a.cbz"
+    dest.write_bytes(b"old")
+    src = tmp_path / "s.cbz"
+    src.write_bytes(b"new")
+    monkeypatch.setattr(os, "replace", lambda *a: (_ for _ in ()).throw(OSError("boom")))
+    with pytest.raises(OSError):
+        archive.place_file(str(src), str(dest))
+    assert dest.read_bytes() == b"old"
+    assert not [f for f in os.listdir(tmp_path) if f.endswith(".part")]
