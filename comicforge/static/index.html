@@ -12,7 +12,59 @@
 <header class="top">
   <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="word">comicforge</span><span id="build" class="build"></span></div>
   <div id="pills" class="pills" aria-live="polite"></div>
+  <button id="help" class="help" type="button" aria-haspopup="dialog" aria-controls="guide" title="How to use comicforge">?</button>
 </header>
+
+<dialog id="guide" class="guide" aria-labelledby="guide-title">
+  <div class="guidehead">
+    <h2 id="guide-title">How to use comicforge</h2>
+    <button id="guideclose" type="button" class="ghost" aria-label="Close guide">Close</button>
+  </div>
+
+  <p>comicforge turns a pile of CBR/CBZ files into a tagged library: every book a .cbz with ComicInfo.xml metadata that Komga, Kavita or Grimmory can read. Every task is a dry run until you switch on <b>Apply changes</b>.</p>
+
+  <h3>The order of work</h3>
+  <p><b>Back up the library first.</b> Converting deletes originals (after verifying the new file) and tagging rewrites files. The numbers below match the buttons.</p>
+  <ol>
+    <li><b>ComicVine database.</b> Install it once with Apply on. Later runs only download when the mirror changed.</li>
+    <li><b>Fix mislabelled .cbz</b> on the whole library.</li>
+    <li><b>Convert to CBZ</b> on the whole library. If it reports failures, run step 2 again and convert once more.</li>
+    <li><b>Check comics</b> on the whole library. It shows how many files are untagged, which archives are broken, and where cvinfo files sit.</li>
+    <li><b>Tag from ComicVine</b>, one publisher folder at a time. Dry-run the first few and skim the matched series column; once it looks right, go straight to Apply.</li>
+  </ol>
+  <p>Then fix what is left from the results list, biggest wins first.</p>
+
+  <h3>Fixing what didn't match</h3>
+  <p>Press <b>Resolve</b> on a row. On a wide screen the panel opens on the right; each file you fix leaves the list and the next one opens.</p>
+  <ul>
+    <li><b>Use this series for the whole folder</b>: pick the series once and every untagged file in that folder is tagged. Do this before anything else; one choice fixes a whole run.</li>
+    <li><b>Know the ComicVine ID?</b> Paste an issue ID (4000-…) or URL for an exact match, or a volume ID (4050-…) plus the issue.</li>
+    <li><b>Search</b> ComicVine or Metron, choose the series, then click the issue in the list to preview it.</li>
+    <li><b>Edit by hand</b> when nothing exists to match. Empty a field to remove it.</li>
+    <li><b>Skip</b> moves on without changes.</li>
+  </ul>
+
+  <h3>What the statuses mean</h3>
+  <dl class="glossary">
+    <dt>would-tag / tagged</dt><dd>confident match</dd>
+    <dt>ambiguous</dt><dd>several series fit; nothing is guessed</dd>
+    <dt>no-volume / no-issue</dt><dd>series or issue not found; check the number or pick the issue</dd>
+    <dt>volume-mismatch</dt><dd>a cvinfo/series.json from another tool names a different series than the file</dd>
+    <dt>hint-conflict</dt><dd>cvinfo and series.json in one folder disagree; fix them by hand</dd>
+    <dt>needs-convert / unreadable</dt><dd>still a .cbr, or a broken archive</dd>
+  </dl>
+
+  <h3>Folder pins (cvinfo)</h3>
+  <p>A cvinfo or series.json pins its own folder and its year or volume subfolders (2015/, Vol 2/). It never reaches through a named subfolder, so a cvinfo in Batman/ does not touch Batman/Detective Comics/, and nothing in an underscore folder (publisher, creator, ___Misc) is ever pinned. Pins made in comicforge are trusted even when file names differ from the series name; ones left by other tools are not. Check comics shows which applies to each file.</p>
+
+  <h3>Good to know</h3>
+  <ul>
+    <li>Every task runs on the chosen folder and everything inside it.</li>
+    <li>One job runs at a time; Cancel stops it between files. Recent jobs keeps the last 60.</li>
+    <li>Metron needs a token and is slow (about 10 files a minute), so it is a fallback, not the main source.</li>
+    <li>Files keep group permissions, so SMB users can still edit and delete them.</li>
+  </ul>
+</dialog>
 
 <div class="layout">
   <nav id="tasks" class="rail" aria-label="Tasks"></nav>

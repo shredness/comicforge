@@ -42,19 +42,25 @@ function countsText(summary) {
 }
 
 // ---- tasks ---------------------------------------------------------------
+// Listed in the recommended order of work; the rail numbers them.
 const TASKS = {
-  "parse": { title: "Check comics", writes: false, short: "Which files are tagged, and how each name reads.",
-    desc: "Looks at every comic under the chosen folder: whether it already has ComicInfo.xml metadata (and from where), and the series, issue number and year read from its name and folders. Nothing is changed." },
+  "sync-comicvine": { title: "ComicVine database", writes: true, short: "Install once, refresh now and then.",
+    hint: "Do this first. Downloads the local ComicVine database (about 570 MB) that tagging matches against. Afterwards it only downloads when the mirror has a newer copy.",
+    desc: "Downloads the ComicVine database (about 570 MB, several GB unpacked) when the mirror has a newer copy." },
   "fix-names": { title: "Fix mislabelled .cbz", writes: true, short: "Rename .cbz files that are really RAR or 7z.",
+    hint: "Before converting. Some .cbz files are really RAR or 7z inside; this renames them .cbr so step 3 picks them up.",
     desc: "Finds files named .cbz that are actually RAR or 7z archives and renames them .cbr so Convert can handle them." },
   "convert": { title: "Convert to CBZ", writes: true, short: "Turn .cbr and .rar into .cbz.",
+    hint: "Tagging only works on .cbz. Each original is deleted only after its new .cbz is verified. Back up first.",
     desc: "Extracts each .cbr/.rar, rebuilds it as a .cbz, checks the page count, and only then deletes the original.",
     warn: "Applying deletes each original after its new .cbz is verified. Back up the library first." },
+  "parse": { title: "Check comics", writes: false, short: "Which files are tagged, and how each name reads.",
+    hint: "Read-only. Shows what is already tagged, what is not, broken archives, and stray cvinfo files. Run it on the whole library to see the size of the job.",
+    desc: "Looks at every comic under the chosen folder: whether it already has ComicInfo.xml metadata (and from where), and the series, issue number and year read from its name and folders. Nothing is changed." },
   "tag-library": { title: "Tag from ComicVine", writes: true, short: "Write ComicInfo.xml into matched .cbz files.",
+    hint: "Run per publisher folder. Confident matches are tagged in bulk; the rest get a Resolve button. Pin whole folders before fixing files one by one.",
     desc: "Matches each .cbz to the local ComicVine database and writes its ComicInfo.xml. Anything ambiguous is listed, never guessed.",
     warn: "Applying rewrites each tagged .cbz. Large issues need free scratch space." },
-  "sync-comicvine": { title: "ComicVine database", writes: true, short: "Download or refresh the local database.",
-    desc: "Downloads the ComicVine database (about 570 MB, several GB unpacked) when the mirror has a newer copy." },
 };
 const OPTS = {
   "convert": [["keep_original", "Keep the original .cbr after converting"]],
@@ -65,8 +71,11 @@ const OPTS = {
 
 function buildNav() {
   const nav = $("tasks"); nav.replaceChildren();
+  let n = 0;
   for (const [kind, t] of Object.entries(TASKS)) {
-    const b = el("button", { class: "task", type: "button", "data-kind": kind, "data-writes": t.writes ? "yes" : "no" }, el("b", {}, t.title), el("span", {}, t.short));
+    n += 1;
+    const b = el("button", { class: "task", type: "button", "data-kind": kind, "data-writes": t.writes ? "yes" : "no", title: "Step " + n + ". " + t.hint },
+      el("b", {}, el("span", { class: "step", "aria-hidden": "true" }, n), t.title), el("span", {}, t.short));
     b.addEventListener("click", () => selectTask(kind));
     nav.append(b);
   }
@@ -467,6 +476,9 @@ async function refreshHistory() {
   }
 }
 
+$("help").addEventListener("click", () => $("guide").showModal());
+$("guideclose").addEventListener("click", () => $("guide").close());
+$("guide").addEventListener("click", (e) => { if (e.target === $("guide")) $("guide").close(); });
 $("apply").addEventListener("change", syncApplyUI);
 $("start").addEventListener("click", start);
 $("cancel").addEventListener("click", async () => { await api("POST", "/api/jobs/" + state.jobId + "/cancel"); });

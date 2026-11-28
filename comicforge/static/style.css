@@ -28,6 +28,8 @@ h2 { margin: 0 0 .35rem; font-size: 1.05rem; font-weight: 650; letter-spacing: .
 .mark i { border-radius: 50%; display: block; }
 .mark i:nth-child(1) { background: var(--cyan); } .mark i:nth-child(2) { background: var(--magenta); }
 .mark i:nth-child(3) { background: var(--yellow); } .mark i:nth-child(4) { background: #05070a; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.help { margin-left: auto; width: 2.1rem; height: 2.1rem; padding: 0; border-radius: 50%; font-weight: 700; font-size: 1rem; background: var(--raised); border-color: var(--line); }
+.help:hover { border-color: var(--cyan); color: var(--cyan); }
 .pills { display: flex; flex-wrap: wrap; gap: .45rem; }
 .pill { display: inline-flex; align-items: center; gap: .4rem; padding: .18rem .65rem; border-radius: 99px; background: var(--raised); border: 1px solid var(--line); font-size: .8rem; color: var(--text); font-family: inherit; }
 .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
@@ -47,6 +49,21 @@ button.pill { cursor: pointer; border-color: var(--magenta); } button.pill:hover
 main { display: grid; gap: 1.1rem; min-width: 0; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.15rem 1.25rem; min-width: 0; }
 .lede { margin: 0 0 1rem; color: var(--muted); max-width: 62ch; }
+
+.step { display: inline-grid; place-items: center; width: 1.35rem; height: 1.35rem; margin-right: .5rem; border-radius: 50%; font-size: .75rem; font-weight: 700; background: var(--bg); border: 1px solid var(--line); color: var(--muted); vertical-align: 1px; }
+.task[aria-current="true"] .step { border-color: var(--accent); color: var(--accent); }
+
+/* ---- guide ---- */
+.guide { width: min(46rem, calc(100vw - 2rem)); max-height: calc(100vh - 3rem); padding: 1.3rem 1.6rem 1.6rem; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.guide::backdrop { background: rgba(5, 7, 10, .72); }
+.guidehead { display: flex; align-items: center; justify-content: space-between; gap: 1rem; position: sticky; top: -1.3rem; padding: 1.3rem 0 .6rem; margin-top: -1.3rem; background: var(--surface); }
+.guidehead h2 { margin: 0; font-size: 1.2rem; }
+.guide h3 { font-size: .98rem; margin: 1.4rem 0 .4rem; }
+.guide p, .guide li, .guide dd { color: #c9d1de; line-height: 1.6; max-width: 68ch; }
+.guide ol, .guide ul { padding-left: 1.3rem; margin: .3rem 0; } .guide li { margin: .3rem 0; }
+.glossary { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: .4rem 0; }
+.glossary dt { font-family: var(--mono); font-size: .82rem; color: var(--cyan); } .glossary dd { margin: 0; }
+@media (max-width: 600px) { .glossary { grid-template-columns: 1fr; } .glossary dd { margin-bottom: .4rem; } }
 
 /* ---- folder picker ---- */
 .pathbox { margin-bottom: 1rem; }

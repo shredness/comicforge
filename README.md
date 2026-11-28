@@ -23,7 +23,7 @@ It is deliberately not a reader, a library browser, a user system, or a schedule
 4. **Update the ComicVine database** (one download, then it only refreshes when the mirror changes).
 5. **Check comics** (read-only) to see which files already have metadata, and how every file and folder name is read.
 6. **Tag** as a dry run, read the report, then apply.
-7. **Resolve** what is left: pick the right series by hand for one-shots and other unmatched files, from ComicVine or Metron.
+7. **Resolve** what is left (the web page's **?** button has the full guide): pick the right series by hand for one-shots and other unmatched files, from ComicVine or Metron.
 
 Every step is a dry run until you say otherwise (`--run` on the command line, **Apply changes** in the web page).
 
