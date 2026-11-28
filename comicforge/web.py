@@ -157,6 +157,8 @@ def make_handler(manager, password, library):
                     return self._browse(q.get("path", ""))
                 if parts == ["search"]:
                     return self._search(q)
+                if parts == ["issues"]:
+                    return self._issues(q)
                 if parts == ["comicinfo"]:
                     return self._read_info(q.get("path", ""))
             else:
@@ -242,6 +244,21 @@ def make_handler(manager, password, library):
                 conn.close()
             return {"candidates": [{k: c[k] for k in ("id", "name", "start_year", "publisher", "count_of_issues", "exact")}
                                    for c in cands]}
+
+        def _issues(self, q):
+            vid = q.get("volume_id", "")
+            if not vid.isdigit():
+                raise ApiError(400, "volume_id is required")
+            if q.get("source") == "metron":
+                try:
+                    return {"issues": metron.Client().all_issues(int(vid))}
+                except metron.MetronError as e:
+                    raise ApiError(409, config.redact(e)) from None
+            conn = cvdb.connect()
+            try:
+                return {"issues": cvdb.list_issues(conn, int(vid))}
+            finally:
+                conn.close()
 
         def _cbz(self, rel):
             full = manager.resolve(rel)

@@ -273,3 +273,10 @@ def test_check_comics_paths_are_library_relative(srv_ctx):
     code, e = jcall(srv_ctx, "POST", "/api/edit", {"path": r["rows"][0]["path"], "fields": {"Series": "X"},
                                                    "run": True, "job_id": j["id"]})
     assert e["marked"]
+
+
+def test_issue_list_for_picking(srv_ctx):
+    code, d = jcall(srv_ctx, "GET", "/api/issues?volume_id=10")
+    assert code == 200 and [i["number"] for i in d["issues"]][:2] == ["1", "2"]
+    assert d["issues"][0]["id"] == 100
+    assert jcall(srv_ctx, "GET", "/api/issues?volume_id=abc")[0] == 400

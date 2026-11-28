@@ -70,6 +70,18 @@ class Client:
         data = self.get("issue", {"series_id": series_id, "number": number}) or {}
         return data.get("results", [])
 
+    def all_issues(self, series_id, pages=5):
+        """Issues of a series for picking by hand (follows pagination, bounded)."""
+        out, page = [], 1
+        while page <= pages:
+            data = self.get("issue", {"series_id": series_id, "page": page}) or {}
+            out += data.get("results", [])
+            if not data.get("next"):
+                break
+            page += 1
+        return [{"id": i.get("id"), "number": i.get("number", ""), "title": i.get("issue", "") or "",
+                 "date": (i.get("cover_date") or "")[:10]} for i in out]
+
     def issue(self, issue_id):
         return self.get("issue", ident=issue_id)
 

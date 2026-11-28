@@ -291,7 +291,10 @@ function openResolve(r, manual) {
   state.current = r.path; state.mode = manual ? "manual" : "match";
   $("bench").classList.add("open"); $("rdone").textContent = "";
   state.pick = null; $("resolve").hidden = false; $("rfile").textContent = "/" + r.path; $("rfile").dataset.path = r.path;
-  $("rseries").value = r.series || ""; $("ryear").value = r.year || ""; $("rnumber").value = r.number || "";
+  const volm = /\b(?:vol(?:ume)?\.?|v)\s*0*(\d{1,3})\b/i.exec(r.path.split("/").pop());
+  $("rseries").value = r.series || ""; $("ryear").value = r.year || "";
+  $("rnumber").value = r.number !== undefined && r.number !== "" ? r.number : (volm ? volm[1] : "");
+  $("rissues").hidden = true; $("rissues").replaceChildren();
   $("rcands").replaceChildren(); $("rout").textContent = ""; $("rapply").disabled = true; $("rcvid").value = "";
   closeManual(); if (manual) openManual();
   markCurrent();
@@ -304,10 +307,34 @@ async function rsearch() {
     if (!d.candidates.length) box.append(el("div", { class: "muted" }, "No matching series. Try a shorter name."));
     for (const c of d.candidates) {
       const radio = el("input", { type: "radio", name: "cand", value: c.id });
-      radio.addEventListener("change", () => { state.pick = c.id; $("rapply").disabled = true; $("rout").textContent = ""; });
+      radio.addEventListener("change", () => { state.pick = c.id; $("rapply").disabled = true; $("rout").textContent = ""; loadIssues(c); });
       box.append(el("label", {}, radio, el("span", {}, `${c.name} (${c.start_year}), ${c.publisher || "unknown publisher"}, ${c.count_of_issues} issues${c.exact ? ", exact name" : ""}`), el("span", { class: "id" }, "id " + c.id)));
     }
   } catch (e) { $("rout").textContent = e.message; }
+}
+async function loadIssues(c) {
+  const box = $("rissues"); box.hidden = false;
+  box.replaceChildren(el("div", { class: "muted small" }, "Loading issues..."));
+  let d;
+  try { d = await api("GET", "/api/issues?source=" + $("rsource").value + "&volume_id=" + c.id); }
+  catch (e) { box.replaceChildren(el("div", { class: "errtext" }, e.message)); return; }
+  if (state.pick !== c.id) return;
+  box.replaceChildren(el("div", { class: "muted small" }, d.issues.length + " issue" + (d.issues.length === 1 ? "" : "s") + " in " + c.name + ". Pick one:"));
+  const list = el("div", { class: "issuelist" });
+  const want = $("rnumber").value.trim().replace(/^0+(?=\d)/, "");
+  for (const i of d.issues) {
+    const b = el("button", { type: "button", class: "issue", "aria-pressed": "false" },
+      el("b", {}, "#" + i.number), el("span", {}, i.title || "untitled"), el("span", { class: "muted" }, i.date));
+    b.addEventListener("click", () => {
+      list.querySelectorAll(".issue").forEach((x) => x.setAttribute("aria-pressed", "false"));
+      b.setAttribute("aria-pressed", "true");
+      $("rnumber").value = i.number; rcall("preview");
+    });
+    if (want && String(i.number).replace(/^0+(?=\d)/, "") === want) b.setAttribute("aria-pressed", "true");
+    list.append(b);
+  }
+  box.append(list);
+  if (d.issues.length === 1) { $("rnumber").value = d.issues[0].number; list.firstChild.setAttribute("aria-pressed", "true"); }
 }
 async function rcall(kind) {
   const cvid = $("rcvid").value.trim();
@@ -316,7 +343,12 @@ async function rcall(kind) {
   if (cvid) body.cv_id = cvid;
   try {
     const d = await api("POST", "/api/" + kind, body);
-    if (d.status !== "matched") { $("rout").textContent = "No match (" + d.status + "). " + (d.detail || "Check the issue number."); $("rapply").disabled = true; return; }
+    if (d.status !== "matched") {
+      $("rout").textContent = d.status === "no-issue" && !$("rnumber").value.trim() && !cvid
+        ? "This series has more than one issue. Pick the right one from the list above."
+        : "No match (" + d.status + "). " + (d.detail || "Check the issue number, or pick from the list above.");
+      $("rapply").disabled = true; return;
+    }
     const f = d.fields, keys = ["Series", "Number", "Title", "Publisher", "Year", "Writer", "Notes"];
     $("rout").textContent = (d.wrote ? "Written to the file.\n" : "Preview. Nothing written yet.\n") + keys.filter((k) => f[k] !== undefined).map((k) => k + ": " + f[k]).join("\n");
     $("rapply").disabled = !!d.wrote;
@@ -398,7 +430,7 @@ $("apply").addEventListener("change", syncApplyUI);
 $("start").addEventListener("click", start);
 $("cancel").addEventListener("click", async () => { await api("POST", "/api/jobs/" + state.jobId + "/cancel"); });
 $("rsearch").addEventListener("click", rsearch);
-$("rsource").addEventListener("change", () => { state.pick = null; $("rcands").replaceChildren(); $("rapply").disabled = true; });
+$("rsource").addEventListener("change", () => { state.pick = null; $("rcands").replaceChildren(); $("rissues").hidden = true; $("rapply").disabled = true; });
 $("rpreview").addEventListener("click", () => rcall("preview"));
 $("medit").addEventListener("click", () => ($("mform").hidden ? openManual() : closeManual()));
 $("mpreview").addEventListener("click", () => mcall(false));

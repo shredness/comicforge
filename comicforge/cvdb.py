@@ -343,6 +343,21 @@ _ISSUE_SELECT = ("SELECT i.id, i.volume_id, i.name, i.issue_number, i.cover_date
                  "LEFT JOIN cv_publisher p ON p.id = v.publisher_id")
 
 
+def list_issues(conn, volume_id, limit=500):
+    """Every issue of a volume, in number order, for picking by hand."""
+    rows = conn.execute("SELECT id, issue_number, name, cover_date, store_date FROM cv_issue "
+                        "WHERE volume_id = ? LIMIT ?", (int(volume_id), int(limit))).fetchall()
+
+    def key(r):
+        n = norm_number(r["issue_number"] or "")
+        try:
+            return (0, float(n), n)
+        except ValueError:
+            return (1, 0.0, n)
+    return [{"id": r["id"], "number": r["issue_number"] or "", "title": r["name"] or "",
+             "date": (r["cover_date"] or r["store_date"] or "")[:10]} for r in sorted(rows, key=key)]
+
+
 def get_issue(conn, volume_id, number):
     n = norm_number(number)
     cands = {n, str(number).strip()}
