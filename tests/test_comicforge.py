@@ -60,7 +60,7 @@ def test_fix_names_does_not_clobber(tmp_path):
 
 
 def _fake_extract(pages, ok=True):
-    def fake(src, dest):
+    def fake(src, dest, salvage=False):
         if not ok:
             return False, "boom"
         os.makedirs(os.path.join(dest, "wrap"), exist_ok=True)
@@ -271,3 +271,67 @@ def test_cli_tag_clear(tmp_path, capsys):
     assert cli.main(["tag", f, "--clear", "Writer", "--run"]) == 0
     assert "Writer" not in comicinfo.read_comicinfo(f) and comicinfo.read_comicinfo(f)["Series"] == "A"
     assert cli.main(["tag", f, "--set", "Bogus=1"]) == 1
+
+
+def test_flatten_wrapper_with_same_named_child(tmp_path):
+    from comicforge import archive
+    root = tmp_path / "x"
+    inner = root / "Devil's week" / "Devil's week"
+    inner.mkdir(parents=True)
+    (inner / "01.jpg").write_bytes(b"\xff\xd8x\xff\xd9")
+    (root / "Devil's week" / "cover.jpg").write_bytes(b"\xff\xd8x\xff\xd9")
+    archive.flatten_single_wrapper(str(root))
+    assert sorted(p.name for p in root.iterdir()) == ["Devil's week", "cover.jpg"]
+    assert (root / "Devil's week" / "01.jpg").exists()
+
+
+def _fake_tools(monkeypatch, behaviour):
+    """behaviour: tool -> (rc, pages written)."""
+    import subprocess
+    from comicforge import archive
+
+    def run(cmd, timeout):
+        tool = cmd[0]
+        rc, pages = behaviour[tool]
+        dest = cmd[3][2:] if tool == "7z" else (cmd[-1].rstrip("/") if tool == "unrar" else cmd[3])
+        for i in range(pages):
+            with open(f"{dest}/{i:02}.jpg", "wb") as f:
+                f.write(b"\xff\xd8data\xff\xd9")
+        return subprocess.CompletedProcess(cmd, rc, b"", f"{tool}: CRC failed in 00.jpg".encode())
+    monkeypatch.setattr(archive, "_run", run)
+    monkeypatch.setattr(archive, "expected_page_count", lambda src: 3)
+
+
+def test_failed_extraction_reports_every_tool(tmp_path, monkeypatch):
+    from comicforge import archive
+    _fake_tools(monkeypatch, {"unrar": (3, 1), "7z": (2, 0), "unar": (1, 2)})
+    ok, why = archive.extract(str(tmp_path / "a.cbr"), str(tmp_path / "w"), salvage=True)
+    assert ok is False and "unrar rc=3, 1/3 pages: unrar: CRC failed" in why and "unar rc=1, 2/3" in why
+
+
+def test_salvage_keeps_complete_extraction_and_original(tmp_path, monkeypatch):
+    from comicforge import convert, comicinfo
+    _fake_tools(monkeypatch, {"unrar": (3, 3), "7z": (2, 0), "unar": (1, 3)})
+    src = tmp_path / "Old 001.cbr"
+    src.write_bytes(b"Rar!\x1a\x07\x00")
+    r = convert.convert_file(str(src), scratch_dir=str(tmp_path))
+    assert r.status == "salvaged" and "kept unrar's extraction" in r.detail and "pages look intact" in r.detail
+    assert not src.exists() and (tmp_path / "Old 001.cbr.orig").exists()
+    assert comicinfo.read_comicinfo(str(tmp_path / "Old 001.cbz")) == {}
+    assert str(tmp_path / "Old 001.cbr.orig") not in convert.find_convertible(str(tmp_path))
+
+
+def test_no_salvage_when_pages_missing(tmp_path, monkeypatch):
+    from comicforge import convert
+    _fake_tools(monkeypatch, {"unrar": (3, 2), "7z": (2, 2), "unar": (1, 2)})
+    src = tmp_path / "Old 002.cbr"
+    src.write_bytes(b"Rar!\x1a\x07\x00")
+    r = convert.convert_file(str(src), scratch_dir=str(tmp_path))
+    assert r.status == "failed" and src.exists() and not (tmp_path / "Old 002.cbz").exists()
+
+
+def test_suspect_pages_finds_truncated_jpeg(tmp_path):
+    from comicforge import archive
+    (tmp_path / "ok.jpg").write_bytes(b"\xff\xd8abc\xff\xd9")
+    (tmp_path / "cut.jpg").write_bytes(b"\xff\xd8abc")
+    assert archive.suspect_pages(str(tmp_path)) == ["cut.jpg"]

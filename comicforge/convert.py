@@ -66,17 +66,22 @@ def verify_cbz(cbz, expected_pages):
     return True, ""
 
 
-def convert_file(src, scratch_dir=None, keep_original=False):
-    """Convert one RAR/7z archive to a CBZ beside it. Original deleted only after verify."""
+def convert_file(src, scratch_dir=None, keep_original=False, salvage=True):
+    """Convert one RAR/7z archive to a CBZ beside it. Original deleted only after verify.
+
+    A salvaged conversion (every tool complained, but all pages came out) never deletes
+    the original: it is renamed to NAME.cbr.orig, which readers ignore, so nothing is lost.
+    """
     cbz = os.path.splitext(src)[0] + ".cbz"
     if os.path.exists(cbz) and os.path.abspath(cbz) != os.path.abspath(src):
         return Result(src, "skipped", "a .cbz with this name already exists", cbz)
 
     work = tempfile.mkdtemp(prefix="comicforge_x_", dir=scratch_dir)
     try:
-        ok, reason = archive.extract(src, work)
+        ok, ext_reason = archive.extract(src, work, salvage=salvage)
         if not ok:
-            return Result(src, "failed", reason)
+            return Result(src, "failed", ext_reason)
+        salvaged = ok == "salvaged"
         archive.flatten_single_wrapper(work)
         pages = archive.count_pages(work)
         if pages == 0:
@@ -99,6 +104,12 @@ def convert_file(src, scratch_dir=None, keep_original=False):
         if not ok:
             os.remove(cbz)
             return Result(src, "failed", reason)
+        if salvaged:
+            bad = archive.suspect_pages(work)
+            keep = unique_path(src + ".orig")
+            os.replace(src, keep)
+            note = f"{pages} pages; " + (f"{len(bad)} page(s) look truncated ({', '.join(bad[:3])}); " if bad else "pages look intact; ")
+            return Result(src, "salvaged", note + f"original kept as {os.path.basename(keep)}. {ext_reason}", cbz)
         if not keep_original:
             os.remove(src)
         return Result(src, "converted", f"{pages} pages", cbz)

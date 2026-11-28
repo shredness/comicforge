@@ -178,6 +178,7 @@ function tone(status) {
   if (/fail|error|conflict|mismatch/.test(s)) return "bad";
   if (/ambiguous|no-|needs|unparsed|low|none|interrupted|cancel/.test(s)) return "warn";
   if (/unreadable/.test(s)) return "bad";
+  if (/salvag/.test(s)) return "warn";
   if (s === "untagged") return "warn";
   if (/tagged|converted|renamed|done|high|skipped/.test(s)) return "good";
   return "";

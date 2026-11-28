@@ -126,39 +126,89 @@ def _reset(path):
     os.makedirs(path, exist_ok=True)
 
 
-def extract(src, dest):
+def _why(res):
+    """Last meaningful line a tool printed, for the report."""
+    text = (res.stderr or b"").decode("utf-8", "replace") + "\n" + (res.stdout or b"").decode("utf-8", "replace")
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    keys = ("crc", "error", "corrupt", "unexpected", "cannot", "failed", "checksum", "damaged", "password")
+    hits = [ln for ln in lines if any(k in ln.lower() for k in keys)]
+    line = (hits or lines or [""])[-1]
+    return line[:160]
+
+
+def extract(src, dest, salvage=False):
     """Extract RAR/7z into an empty dir. All or nothing.
 
     Tries unrar, 7z, unar. An attempt counts only if the tool exited 0 and left at
-    least as many page images as the archive lists. Returns (ok, reason).
+    least as many page images as the archive lists. Returns (ok, reason): ok is True,
+    False, or "salvaged".
+
+    salvage=True: if every tool reported an error but one of them still produced every
+    expected page, that extraction is kept and ok is "salvaged" (reason says what the
+    tools complained about). The caller must keep the original in that case.
     """
     os.makedirs(dest, exist_ok=True)
     if os.listdir(dest):
         raise ValueError(f"extraction dir must be empty: {dest}")
     expected = expected_page_count(src)
     timeout = _timeout_for(src)
-    last = "no extraction tool succeeded (need unrar, 7z or unar installed)"
+    notes, rescue = [], None
     for tool in ("unrar", "7z", "unar"):
         try:
             res = _run(_extract_cmd(tool, src, dest), timeout)
         except FileNotFoundError:
             continue
         except subprocess.TimeoutExpired:
-            last = f"{tool} timed out after {timeout}s"
+            notes.append(f"{tool} timed out after {timeout}s")
             _reset(dest)
             continue
         pages = count_pages(dest)
         if not os.listdir(dest):
-            last = f"{tool} produced no files (rc={res.returncode})"
+            notes.append(f"{tool} produced no files (rc={res.returncode}: {_why(res)})")
             _reset(dest)
             continue
         short = max(expected - pages, 0) if expected is not None else 0
         if res.returncode == 0 and not short:
             make_owner_accessible(dest)
             return True, ""
-        last = f"{tool} incomplete (rc={res.returncode}, {pages} of {expected} pages)"
+        notes.append(f"{tool} rc={res.returncode}, {pages}/{expected} pages: {_why(res)}")
+        if not short and pages and rescue is None:
+            rescue = tool
         _reset(dest)
-    return False, last
+    if not notes:
+        return False, "no extraction tool succeeded (need unrar, 7z or unar installed)"
+    if salvage and rescue:
+        res = _run(_extract_cmd(rescue, src, dest), timeout)
+        if count_pages(dest) and (expected is None or count_pages(dest) >= expected):
+            make_owner_accessible(dest)
+            return "salvaged", f"kept {rescue}'s extraction despite errors; " + " | ".join(notes)
+        _reset(dest)
+    return False, " | ".join(notes)
+
+
+_END_MARKS = {".jpg": (b"\xff\xd9",), ".jpeg": (b"\xff\xd9",), ".png": (b"IEND\xaeB`\x82",)}
+
+
+def suspect_pages(root):
+    """Page images that look truncated (JPEG/PNG missing their end marker)."""
+    bad = []
+    for dirpath, _dirs, files in os.walk(root):
+        for name in files:
+            ext = os.path.splitext(name)[1].lower()
+            full = os.path.join(dirpath, name)
+            if ext not in PAGE_IMAGE_EXTS:
+                continue
+            try:
+                size = os.path.getsize(full)
+                with open(full, "rb") as f:
+                    f.seek(max(size - 64, 0))
+                    tail = f.read()
+            except OSError:
+                bad.append(name)
+                continue
+            if size == 0 or (ext in _END_MARKS and not any(m in tail for m in _END_MARKS[ext])):
+                bad.append(name)
+    return sorted(bad)
 
 
 def make_owner_accessible(root):
@@ -177,16 +227,23 @@ def make_owner_accessible(root):
 
 
 def flatten_single_wrapper(root):
-    """If extraction produced one wrapper folder holding everything, hoist its contents."""
+    """If extraction produced one wrapper folder holding everything, hoist its contents.
+
+    The wrapper is renamed out of the way first, so a child with the same name as the
+    wrapper ("X/X/...") does not collide with it.
+    """
     entries = os.listdir(root)
     if len(entries) != 1:
         return
     only = os.path.join(root, entries[0])
-    if not os.path.isdir(only):
+    if not os.path.isdir(only) or os.path.islink(only):
         return
-    for name in os.listdir(only):
-        os.replace(os.path.join(only, name), os.path.join(root, name))
-    os.rmdir(only)
+    hold = tempfile.mkdtemp(prefix=".wrap-", dir=root)
+    os.rmdir(hold)
+    os.replace(only, hold)
+    for name in os.listdir(hold):
+        os.replace(os.path.join(hold, name), os.path.join(root, name))
+    os.rmdir(hold)
 
 
 @contextlib.contextmanager

@@ -137,7 +137,8 @@ The ComicVine database comes from a community mirror (`localcv.nerdfirehurricane
 
 ## Safety guarantees
 
-- Conversion is all-or-nothing: the original is deleted only after the new CBZ reopens, passes a CRC test, and has at least as many pages as the source. Extraction tries `unrar`, then `7z`, then `unar`.
+- Conversion is all-or-nothing: the original is deleted only after the new CBZ reopens, passes a CRC test, and has at least as many pages as the source. Extraction tries `unrar`, then `7z`, then `unar`, and a failure reports what each tool said.
+- **Salvage:** old or damaged archives often make every tool report an error even though every page comes out. When one tool still extracts all the pages, the CBZ is built anyway and reported as `salvaged`, with a check for truncated JPEG/PNG pages. The original is never deleted in that case: it is renamed `NAME.cbr.orig`, which readers and comicforge ignore. Delete those once you have looked at the new file.
 - Archives are built on local scratch space and then moved into place, which avoids failures on mergerfs/FUSE mounts.
 - Tagging verifies the page count after rewriting.
 - Files are replaced by writing a hidden temp file in the same folder and renaming it over the original, so a failure never leaves a half-written file, and files owned by other users (for example written by CLU as root) are replaced without touching their ownership. This needs write access to the folder: give the library's folders group `users` and mode `2775` (`find DIR -type d -exec chmod 2775 {} +`) and both the container and SMB users can work in them.
