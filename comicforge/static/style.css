@@ -118,7 +118,7 @@ table { width: 100%; border-collapse: collapse; font-size: .85rem; }
 th { text-align: left; font-weight: 600; color: var(--muted); padding: .5rem .7rem; background: var(--raised); position: sticky; top: 0; white-space: nowrap; }
 td { padding: .45rem .7rem; border-top: 1px solid var(--line-soft); vertical-align: top; }
 tbody tr:hover { background: #18202d; }
-td.path { font-family: var(--mono); font-size: .8rem; word-break: break-all; } td.path .dir { color: var(--muted); } td.path .file { color: var(--text); }
+td.path { font-family: var(--mono); font-size: .8rem; word-break: break-all; min-width: 20rem; } td.path .dir { color: var(--muted); } td.path .file { color: var(--text); }
 td.detail { color: var(--muted); } td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .st { display: inline-block; padding: .08rem .5rem; border-radius: 6px; font-size: .78rem; font-weight: 600; white-space: nowrap; background: var(--raised); border: 1px solid var(--line); }
 .st.good { color: var(--green); } .st.plan { color: var(--cyan); } .st.warn { color: var(--yellow); } .st.bad { color: var(--magenta); }

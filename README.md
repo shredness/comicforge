@@ -21,7 +21,7 @@ It is deliberately not a reader, a library browser, a user system, or a schedule
 2. **Fix mislabelled files:** `.cbz` files that are really RAR/7z are renamed `.cbr`.
 3. **Convert** everything `.cbr`/`.rar` to `.cbz`.
 4. **Update the ComicVine database** (one download, then it only refreshes when the mirror changes).
-5. **Check names** (read-only) to see how every file and folder is understood.
+5. **Check comics** (read-only) to see which files already have metadata, and how every file and folder name is read.
 6. **Tag** as a dry run, read the report, then apply.
 7. **Resolve** what is left: pick the right series by hand for one-shots and other unmatched files, from ComicVine or Metron.
 
@@ -44,7 +44,7 @@ The container is hardened: non-root (`99:100`, OMV `nobody:users`), read-only ro
 
 `comicforge serve` (the default command in `compose.yaml`) serves a page with a task list, a folder picker, a live log and a results table.
 
-- **Tasks:** check names, fix mislabelled `.cbz`, convert to CBZ, tag from ComicVine, update the ComicVine database. Each runs on the chosen folder and everything inside it.
+- **Tasks:** check comics, fix mislabelled `.cbz`, convert to CBZ, tag from ComicVine, update the ComicVine database. Each runs on the chosen folder and everything inside it.
 - **Dry run by default.** Nothing is written until **Apply changes** is switched on; convert and tag ask for confirmation first.
 - **Results** are filterable by status. Rows that could not be matched have a **Resolve** button: search ComicVine or Metron, pick the series, preview the metadata, apply it to that one file.
 - One job at a time, with cancel. Logs and results are kept under `STATE_DIR/jobs` (last 60 jobs) and survive a restart; a job that was running when the process died is marked interrupted.

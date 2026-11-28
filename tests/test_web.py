@@ -119,9 +119,9 @@ def test_parse_job_and_rows(srv_ctx):
     code, j = jcall(srv_ctx, "POST", "/api/jobs", {"kind": "parse", "params": {"path": ""}})
     j = wait(srv_ctx, j["id"])
     assert j["status"] == "done"
-    code, r = jcall(srv_ctx, "GET", f"/api/jobs/{j['id']}/rows?status=high")
-    assert code == 200 and all(x["status"] == "high" for x in r["rows"])
-    assert sum(r["counts"].values()) == 2
+    code, r = jcall(srv_ctx, "GET", f"/api/jobs/{j['id']}/rows?status=untagged")
+    assert code == 200 and r["counts"] == {"untagged": 2}
+    assert {x["name"] for x in r["rows"]} <= {"high", "medium", "low", "none"}
 
 
 def test_tag_dry_run_writes_nothing_then_apply_writes(srv_ctx):

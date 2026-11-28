@@ -270,8 +270,36 @@ def parse_path(path):
     return p
 
 
+def metadata_state(path):
+    """(state, tagged_by, info) for one comic file, reading only its ComicInfo.xml.
+
+    state: tagged | untagged | needs-convert | unreadable. tagged_by: comicvine, metron,
+    other or "". info: the existing ComicInfo fields (empty when there are none).
+    """
+    import zipfile
+    from . import comicinfo
+    if not path.lower().endswith(".cbz"):
+        return "needs-convert", "", {}
+    try:
+        info = comicinfo.read_comicinfo(path)
+    except (zipfile.BadZipFile, OSError, ValueError, KeyError) as e:
+        return "unreadable", "", {"error": f"{type(e).__name__}: {e}"}
+    except Exception as e:  # noqa: BLE001 - a malformed ComicInfo.xml is a finding, not a crash
+        return "unreadable", "", {"error": f"bad ComicInfo.xml: {type(e).__name__}"}
+    if not info:
+        return "untagged", "", {}
+    notes = str(info.get("Notes", "")).lower()
+    by = "comicvine" if "urn:comicvine" in notes or "comicvine" in notes else \
+         "metron" if "urn:metron" in notes or "metron" in notes else "other"
+    return "tagged", by, info
+
+
 def scan(root, cancelled=None):
-    """Parse every comic under root. Returns rows (status = confidence) for reports."""
+    """Check every comic under root: is it tagged, and how does its name read?
+
+    Rows: status = metadata state (tagged, untagged, needs-convert, unreadable),
+    name = parse confidence (high, medium, low, none). Read-only.
+    """
     from . import convert
     base = root if os.path.isdir(root) else os.path.dirname(root)
     files = [root] if os.path.isfile(root) else [
@@ -281,8 +309,14 @@ def scan(root, cancelled=None):
         if cancelled and cancelled():
             break
         p = parse_path(path)
-        rows.append({"status": p.confidence, "path": os.path.relpath(path, base),
+        state, by, info = metadata_state(path)
+        detail = info.get("error") if state == "unreadable" else (
+            "missing Series or Number" if state == "tagged" and not (info.get("Series") and info.get("Number")) else "")
+        if p.notes:
+            detail = "; ".join(x for x in [detail] + p.notes if x)
+        rows.append({"status": state, "path": os.path.relpath(path, base),
                      "series": p.series, "number": p.number if p.number is not None else "",
-                     "year": p.year or "", "volume": p.volume or "", "title": p.title,
-                     "detail": "; ".join(p.notes)})
+                     "year": p.year or "", "name": p.confidence, "tagged_by": by,
+                     "tagged_series": info.get("Series", "") if state == "tagged" else "",
+                     "detail": detail})
     return rows

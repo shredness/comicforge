@@ -43,8 +43,8 @@ function countsText(summary) {
 
 // ---- tasks ---------------------------------------------------------------
 const TASKS = {
-  "parse": { title: "Check names", writes: false, short: "Read-only report of how each file name is understood.",
-    desc: "Reads every file name and folder under the chosen folder and shows the series, issue number and year it found. Nothing is changed." },
+  "parse": { title: "Check comics", writes: false, short: "Which files are tagged, and how each name reads.",
+    desc: "Looks at every comic under the chosen folder: whether it already has ComicInfo.xml metadata (and from where), and the series, issue number and year read from its name and folders. Nothing is changed." },
   "fix-names": { title: "Fix mislabelled .cbz", writes: true, short: "Rename .cbz files that are really RAR or 7z.",
     desc: "Finds files named .cbz that are actually RAR or 7z archives and renames them .cbr so Convert can handle them." },
   "convert": { title: "Convert to CBZ", writes: true, short: "Turn .cbr and .rar into .cbz.",
@@ -167,6 +167,8 @@ function tone(status) {
   if (s.startsWith("would") || s === "medium") return "plan";
   if (/fail|error|conflict|mismatch/.test(s)) return "bad";
   if (/ambiguous|no-|needs|unparsed|low|none|interrupted|cancel/.test(s)) return "warn";
+  if (/unreadable/.test(s)) return "bad";
+  if (s === "untagged") return "warn";
   if (/tagged|converted|renamed|done|high|skipped/.test(s)) return "good";
   return "";
 }
@@ -235,9 +237,12 @@ async function loadRows() {
   tiles.append(mk("all", all, ""));
   for (const [s, n] of Object.entries(d.counts)) tiles.append(mk(s, n, s));
   const tag = d.rows.length && "volume_id" in d.rows[0];
-  let cols = tag ? ["status", "path", "series", "number", "year", "cv_series", "source", "detail"] : ["status", "path", "series", "number", "year", "detail"];
+  const check = d.rows.length && "tagged_by" in d.rows[0];
+  let cols = tag ? ["status", "path", "series", "number", "year", "cv_series", "source", "detail"]
+    : check ? ["status", "path", "tagged_by", "tagged_series", "series", "number", "year", "name", "detail"]
+    : ["status", "path", "series", "number", "year", "detail"];
   cols = cols.filter((c) => c === "status" || c === "path" || d.rows.some((r) => r[c] !== undefined && r[c] !== ""));
-  $("thead").replaceChildren(el("tr", {}, ...cols.map((c) => el("th", {}, c === "cv_series" ? "matched series" : c)), tag ? el("th", {}, "") : null));
+  $("thead").replaceChildren(el("tr", {}, ...cols.map((c) => el("th", {}, ({ cv_series: "matched series", tagged_by: "tagged by", tagged_series: "tagged as", name: "name reads", series: check ? "name: series" : "series" })[c] || c)), tag ? el("th", {}, "") : null));
   const body = $("rows"); body.replaceChildren();
   for (const r of d.rows) {
     const tr = el("tr", {});

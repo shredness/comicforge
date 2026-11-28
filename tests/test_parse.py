@@ -283,3 +283,29 @@ def test_subtitle_alt_is_tried_when_full_name_has_no_volume(db, tmp_path):
         zf.writestr("0.jpg", b"x")
     assert cli.main(["tag-library", str(root), "--run"]) == 0
     assert comicinfo.read_comicinfo(str(p))["Series"] == "Binary"
+
+
+def test_scan_reports_metadata_state(tmp_path):
+    import zipfile
+    from comicforge import comicinfo, parse
+    def cbz(p, xml=None):
+        with zipfile.ZipFile(p, "w") as z:
+            z.writestr("1.jpg", b"x")
+            if xml is not None:
+                z.writestr("ComicInfo.xml", xml)
+    cbz(tmp_path / "Plain 001.cbz")
+    cbz(tmp_path / "Tagged 001.cbz")
+    comicinfo.write_comicinfo(str(tmp_path / "Tagged 001.cbz"),
+                              {"Series": "Tagged", "Number": "1", "Notes": "[Issue ID 4000-1] urn:comicvine:4000-1"})
+    cbz(tmp_path / "Other 001.cbz")
+    comicinfo.write_comicinfo(str(tmp_path / "Other 001.cbz"), {"Title": "x"})
+    (tmp_path / "Old 001.cbr").write_bytes(b"Rar!\x1a\x07\x00")
+    (tmp_path / "Broken 001.cbz").write_bytes(b"not a zip")
+    rows = {r["path"]: r for r in parse.scan(str(tmp_path))}
+    assert rows["Plain 001.cbz"]["status"] == "untagged"
+    assert rows["Tagged 001.cbz"]["status"] == "tagged" and rows["Tagged 001.cbz"]["tagged_by"] == "comicvine"
+    assert rows["Tagged 001.cbz"]["tagged_series"] == "Tagged"
+    assert rows["Other 001.cbz"]["tagged_by"] == "other" and "missing Series" in rows["Other 001.cbz"]["detail"]
+    assert rows["Old 001.cbr"]["status"] == "needs-convert"
+    assert rows["Broken 001.cbz"]["status"] == "unreadable"
+    assert rows["Plain 001.cbz"]["name"] == "high"
