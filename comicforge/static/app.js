@@ -242,7 +242,7 @@ async function loadRows() {
     : check ? ["status", "path", "tagged_by", "tagged_series", "series", "number", "year", "name", "detail"]
     : ["status", "path", "series", "number", "year", "detail"];
   cols = cols.filter((c) => c === "status" || c === "path" || d.rows.some((r) => r[c] !== undefined && r[c] !== ""));
-  $("thead").replaceChildren(el("tr", {}, ...cols.map((c) => el("th", {}, ({ cv_series: "matched series", tagged_by: "tagged by", tagged_series: "tagged as", name: "name reads", series: check ? "name: series" : "series" })[c] || c)), tag ? el("th", {}, "") : null));
+  $("thead").replaceChildren(el("tr", {}, ...cols.map((c) => el("th", {}, ({ cv_series: "matched series", tagged_by: "tagged by", tagged_series: "tagged as", name: "name reads", series: check ? "name: series" : "series" })[c] || c)), tag || check ? el("th", {}, "") : null));
   const body = $("rows"); body.replaceChildren();
   for (const r of d.rows) {
     const tr = el("tr", {});
@@ -252,17 +252,20 @@ async function loadRows() {
       else if (c === "cv_series") tr.append(el("td", {}, r.cv_series ? r.cv_series + (r.cv_start_year ? " (" + r.cv_start_year + ")" : "") : ""));
       else tr.append(el("td", { class: c === "detail" ? "detail" : c === "number" || c === "year" ? "num" : "" }, r[c] === undefined ? "" : r[c]));
     }
-    if (tag) tr.append(el("td", {}, RESOLVABLE.has(r.status) && r.path.toLowerCase().endsWith(".cbz") ? el("button", { class: "ghost", type: "button", onclick: () => openResolve(r) }, "Resolve") : null));
+    const isCbz = r.path.toLowerCase().endsWith(".cbz");
+    if (tag) tr.append(el("td", {}, RESOLVABLE.has(r.status) && isCbz ? el("button", { class: "ghost", type: "button", onclick: () => openResolve(r) }, "Resolve") : null));
+    else if (check) tr.append(el("td", {}, isCbz && r.status !== "unreadable" ? el("button", { class: "ghost", type: "button", onclick: () => openResolve(r, true) }, r.status === "tagged" ? "Edit" : "Tag") : null));
     body.append(tr);
   }
   $("more").textContent = d.total > d.rows.length ? "Showing " + d.rows.length + " of " + d.total + ". Use the tiles above to filter." : "";
 }
 
 // ---- resolve --------------------------------------------------------------------------
-function openResolve(r) {
+function openResolve(r, manual) {
   state.pick = null; $("resolve").hidden = false; $("rfile").textContent = "/" + r.path; $("rfile").dataset.path = r.path;
   $("rseries").value = r.series || ""; $("ryear").value = r.year || ""; $("rnumber").value = r.number || "";
   $("rcands").replaceChildren(); $("rout").textContent = ""; $("rapply").disabled = true; $("rcvid").value = "";
+  closeManual(); if (manual) openManual();
   $("resolve").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 async function rsearch() {
@@ -291,6 +294,60 @@ async function rcall(kind) {
   } catch (e) { $("rout").textContent = e.message; }
 }
 
+// ---- manual edit --------------------------------------------------------------
+const MFIELDS = [
+  ["Series", "Series"], ["Number", "Issue number"], ["Volume", "Series start year"], ["Title", "Story title"],
+  ["Year", "Cover year"], ["Month", "Month"], ["Day", "Day"], ["Count", "Issues in series"],
+  ["Publisher", "Publisher"], ["Imprint", "Imprint"], ["Format", "Format (e.g. Trade Paperback)"], ["AgeRating", "Age rating"],
+  ["Writer", "Writer"], ["Penciller", "Penciller"], ["Inker", "Inker"], ["Colorist", "Colorist"],
+  ["Letterer", "Letterer"], ["CoverArtist", "Cover artist"], ["Editor", "Editor"], ["StoryArc", "Story arc"],
+  ["Characters", "Characters"], ["Teams", "Teams"], ["Genre", "Genre"], ["Web", "Web link"],
+  ["Summary", "Summary", true], ["Notes", "Notes", true],
+];
+const NUMERIC = new Set(["Volume", "Year", "Month", "Day", "Count"]);
+let mOriginal = {};
+function closeManual() { $("mform").hidden = true; $("medit").setAttribute("aria-expanded", "false"); $("mout").textContent = ""; $("msave").disabled = true; }
+async function openManual() {
+  $("mform").hidden = false; $("medit").setAttribute("aria-expanded", "true"); $("mout").textContent = ""; $("msave").disabled = true;
+  const box = $("mfields"); box.replaceChildren(el("div", { class: "muted" }, "Reading the file..."));
+  let d;
+  try { d = await api("GET", "/api/comicinfo?path=" + encodeURIComponent($("rfile").dataset.path)); }
+  catch (e) { box.replaceChildren(el("div", { class: "errtext" }, e.message)); return; }
+  const start = d.tagged ? d.fields : d.suggested;
+  mOriginal = d.fields;
+  $("mnote").textContent = d.tagged ? "Showing the metadata already in this file. Empty a field to remove it."
+    : "This file has no metadata yet. Fields are filled from its name; check them before saving.";
+  box.replaceChildren();
+  for (const [key, label, long] of MFIELDS) {
+    const v = start[key] === undefined ? "" : String(start[key]);
+    const input = long ? el("textarea", { rows: 3, "data-tag": key }) : el("input", { "data-tag": key, autocomplete: "off", inputmode: NUMERIC.has(key) ? "numeric" : "text" });
+    input.value = v;
+    input.addEventListener("input", () => { $("msave").disabled = true; $("mout").textContent = ""; });
+    box.append(el("label", { class: long ? "wide" : "" }, label, input));
+  }
+}
+function manualFields() {
+  const out = {};
+  document.querySelectorAll("#mfields [data-tag]").forEach((i) => {
+    const k = i.dataset.tag, v = i.value.trim(), was = mOriginal[k] === undefined ? "" : String(mOriginal[k]);
+    if (v !== was) out[k] = v;            // only send what changed; "" removes the field
+  });
+  return out;
+}
+async function mcall(run) {
+  const fields = manualFields();
+  if (!Object.keys(fields).length) { $("mout").textContent = "Nothing changed yet."; return; }
+  if (run && !confirm("Write this metadata into " + $("rfile").textContent + "?")) return;
+  try {
+    const d = await api("POST", "/api/edit", { path: $("rfile").dataset.path, fields, run });
+    const f = d.fields;
+    $("mout").textContent = (d.wrote ? "Saved to the file.\n" : "Preview. Nothing written yet.\n") +
+      Object.keys(f).filter((k) => k !== "PageCount").map((k) => k + ": " + f[k]).join("\n");
+    $("msave").disabled = d.wrote;
+    if (d.wrote) mOriginal = f;
+  } catch (e) { $("mout").textContent = e.message; $("msave").disabled = true; }
+}
+
 // ---- history ------------------------------------------------------------------------------
 async function refreshHistory() {
   const d = await api("GET", "/api/jobs"), ul = $("history"); ul.replaceChildren();
@@ -313,6 +370,9 @@ $("cancel").addEventListener("click", async () => { await api("POST", "/api/jobs
 $("rsearch").addEventListener("click", rsearch);
 $("rsource").addEventListener("change", () => { state.pick = null; $("rcands").replaceChildren(); $("rapply").disabled = true; });
 $("rpreview").addEventListener("click", () => rcall("preview"));
+$("medit").addEventListener("click", () => ($("mform").hidden ? openManual() : closeManual()));
+$("mpreview").addEventListener("click", () => mcall(false));
+$("msave").addEventListener("click", () => mcall(true));
 $("rcvid").addEventListener("input", () => { $("rapply").disabled = true; $("rout").textContent = ""; });
 $("rapply").addEventListener("click", () => rcall("apply"));
 $("rclose").addEventListener("click", () => { $("resolve").hidden = true; });

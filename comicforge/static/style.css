@@ -135,6 +135,15 @@ td.detail { color: var(--muted); } td.num { font-variant-numeric: tabular-nums; 
 .out { margin: .6rem 0 0; padding: .7rem .85rem; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font: .8rem/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; min-height: 0; }
 .out:empty { display: none; }
 
+.manual { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; margin-top: 1.1rem; padding-top: 1rem; border-top: 1px solid var(--line-soft); }
+.mform { margin-top: .8rem; }
+.mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .6rem .8rem; }
+.mgrid label { display: grid; gap: .25rem; font-size: .84rem; color: var(--muted); }
+.mgrid label.wide { grid-column: 1 / -1; }
+.mgrid input, .mgrid textarea { color: var(--text); width: 100%; }
+textarea { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: .38rem .55rem; resize: vertical; }
+textarea:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
+
 /* ---- history ---- */
 .history { list-style: none; margin: .3rem 0 0; padding: 0; }
 .history li { display: flex; align-items: center; gap: .8rem; padding: .5rem .3rem; border-top: 1px solid var(--line-soft); cursor: pointer; border-radius: 6px; }

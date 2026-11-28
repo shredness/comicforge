@@ -223,3 +223,29 @@ def test_resolve_with_known_comicvine_id(srv_ctx):
     assert jcall(srv_ctx, "POST", "/api/apply", {"path": f, "cv_id": "12345"})[0] == 400
     code, m = jcall(srv_ctx, "POST", "/api/preview", {"path": f, "cv_id": "4000-999999"})
     assert m["status"] == "no-issue" and "not in the local database" in m["detail"]
+
+
+def test_manual_edit_read_preview_save_and_clear(srv_ctx):
+    f = "_Image/Mystery Thing 001.cbz"
+    full = str(srv_ctx["lib"] / f)
+    code, info = jcall(srv_ctx, "GET", "/api/comicinfo?path=" + urllib.request.quote(f))
+    assert code == 200 and not info["tagged"] and info["suggested"]["Series"] == "Mystery Thing"
+    body = {"path": f, "fields": {"Series": "Mystery Thing", "Number": "001", "Year": "1994", "Writer": "A. Writer"}}
+    code, p = jcall(srv_ctx, "POST", "/api/edit", body)
+    assert p["wrote"] is False and p["fields"]["Number"] == "1" and not comicinfo.has_comicinfo(full)
+    code, w = jcall(srv_ctx, "POST", "/api/edit", dict(body, run=True))
+    assert w["wrote"] and comicinfo.read_comicinfo(full)["Writer"] == "A. Writer"
+    code, c = jcall(srv_ctx, "POST", "/api/edit", {"path": f, "fields": {"Writer": ""}, "run": True})
+    stored = comicinfo.read_comicinfo(full)
+    assert "Writer" not in stored and stored["Series"] == "Mystery Thing" and stored["PageCount"] == "3"
+
+
+def test_manual_edit_validation(srv_ctx):
+    f = "_Image/Mystery Thing 001.cbz"
+    for fields, msg in (({"Month": "13"}, "out of range"), ({"Year": "abc"}, "whole number"),
+                        ({"PageCount": "9"}, "not an editable"), ({"Bogus": "x"}, "not an editable"),
+                        ({}, "nothing to change")):
+        code, r = jcall(srv_ctx, "POST", "/api/edit", {"path": f, "fields": fields})
+        assert code == 400 and msg in r["error"], fields
+    assert jcall(srv_ctx, "POST", "/api/edit", {"path": "../x.cbz", "fields": {"Series": "x"}})[0] == 400
+    assert jcall(srv_ctx, "GET", "/api/comicinfo?path=..%2Fx.cbz")[0] == 400

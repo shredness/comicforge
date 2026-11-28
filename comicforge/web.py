@@ -16,7 +16,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import __version__, config, cvdb, jobs, metron, parse, tagging
+from . import __version__, comicinfo, config, cvdb, jobs, metron, parse, tagging
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -157,6 +157,8 @@ def make_handler(manager, password, library):
                     return self._browse(q.get("path", ""))
                 if parts == ["search"]:
                     return self._search(q)
+                if parts == ["comicinfo"]:
+                    return self._read_info(q.get("path", ""))
             else:
                 if parts == ["jobs"]:
                     body = self._body()
@@ -165,6 +167,8 @@ def make_handler(manager, password, library):
                     return {"cancelled": manager.cancel(parts[1])}
                 if parts in (["preview"], ["apply"]):
                     return self._resolve(parts[0] == "apply", self._body())
+                if parts == ["edit"]:
+                    return self._edit(self._body())
             raise ApiError(404, "not found")
 
         def _status(self):
@@ -235,6 +239,40 @@ def make_handler(manager, password, library):
                 conn.close()
             return {"candidates": [{k: c[k] for k in ("id", "name", "start_year", "publisher", "count_of_issues", "exact")}
                                    for c in cands]}
+
+        def _cbz(self, rel):
+            full = manager.resolve(rel)
+            if not full.lower().endswith(".cbz") or not os.path.isfile(full):
+                raise ApiError(400, "only .cbz files can be edited; convert it first")
+            return full
+
+        def _read_info(self, rel):
+            full = self._cbz(rel)
+            try:
+                fields = comicinfo.read_comicinfo(full)
+            except Exception as e:  # noqa: BLE001 - broken archive is reported, not raised
+                raise ApiError(400, f"cannot read this file: {type(e).__name__}") from None
+            p = parse.parse_path(full)
+            suggested = {k: v for k, v in {"Series": p.series, "Number": p.number, "Year": p.year,
+                                           "Title": p.title, "Count": p.count}.items() if v not in (None, "")}
+            return {"fields": fields, "tagged": bool(fields), "suggested": suggested}
+
+        def _edit(self, body):
+            write = bool(body.get("run"))
+            if write and manager.active():
+                raise ApiError(409, "a job is running; wait for it to finish")
+            full = self._cbz(body.get("path", ""))
+            try:
+                to_set, to_clear = comicinfo.validate_manual(body.get("fields"))
+            except ValueError as e:
+                raise ApiError(400, str(e)) from None
+            if not to_set and not to_clear:
+                raise ApiError(400, "nothing to change")
+            if write:
+                merged = comicinfo.write_comicinfo(full, to_set, overwrite=True, scratch_dir=manager.scratch, clear=to_clear)
+            else:
+                merged = comicinfo.preview_comicinfo(full, to_set, to_clear)
+            return {"wrote": write, "fields": merged}
 
         def _resolve(self, write, body):
             if write and manager.active():

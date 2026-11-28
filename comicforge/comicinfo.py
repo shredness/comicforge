@@ -93,11 +93,52 @@ def has_comicinfo(cbz):
         return False
 
 
-def write_comicinfo(cbz, fields, overwrite=True, scratch_dir=None):
+def merge_fields(existing, fields, overwrite=True, clear=()):
+    """The ComicInfo that writing would produce (without PageCount)."""
+    merged = dict(existing)
+    for tag in clear:
+        merged.pop(tag, None)
+    for tag, val in fields.items():
+        if tag not in TAGS or not _clean(tag, val):
+            continue
+        if overwrite or not existing.get(tag):
+            merged[tag] = _clean(tag, val) if tag in _INT_TAGS or tag == "Number" else val
+    return merged
+
+
+def validate_manual(fields):
+    """Check hand-entered fields. Returns (to_set, to_clear); raises ValueError naming the field."""
+    to_set, to_clear = {}, []
+    for tag, raw in (fields or {}).items():
+        if tag not in TAGS or tag == "PageCount":
+            raise ValueError(f"{tag} is not an editable ComicInfo field")
+        val = "" if raw is None else str(raw).strip()
+        if len(val) > (20000 if tag in ("Summary", "Notes", "Review") else 2000):
+            raise ValueError(f"{tag} is too long")
+        if not val:
+            to_clear.append(tag)
+            continue
+        if tag in _INT_TAGS:
+            if not val.isdigit():
+                raise ValueError(f"{tag} must be a whole number")
+            n = int(val)
+            if (tag == "Month" and not 1 <= n <= 12) or (tag == "Day" and not 1 <= n <= 31) \
+                    or (tag in ("Year", "Volume") and not 1800 <= n <= 2200 and not (tag == "Volume" and n < 100)):
+                raise ValueError(f"{tag} {n} is out of range")
+        to_set[tag] = val
+    return to_set, to_clear
+
+
+def preview_comicinfo(cbz, fields, clear=()):
+    """What write_comicinfo(cbz, fields, clear=clear) would store, without writing."""
+    return merge_fields(read_comicinfo(cbz), fields, True, clear)
+
+
+def write_comicinfo(cbz, fields, overwrite=True, scratch_dir=None, clear=()):
     """Write fields into the CBZ's root ComicInfo.xml, preserving every page.
 
     overwrite=True: given fields replace existing ones; fields not given are kept.
-    overwrite=False: only blank fields are filled.
+    overwrite=False: only blank fields are filled. Tags in clear are removed first.
     The archive is rebuilt to a temp file and swapped in only after it reopens
     and its page count matches.
     """
@@ -108,12 +149,7 @@ def write_comicinfo(cbz, fields, overwrite=True, scratch_dir=None):
             1 for n in old.namelist()
             if os.path.splitext(n)[1].lower() in archive.PAGE_IMAGE_EXTS
         )
-        merged = dict(existing)
-        for tag, val in fields.items():
-            if tag not in TAGS or not _clean(tag, val):
-                continue
-            if overwrite or not existing.get(tag):
-                merged[tag] = val
+        merged = merge_fields(existing, fields, overwrite, clear)
         merged["PageCount"] = pages_before
         xml = build_xml(merged)
 

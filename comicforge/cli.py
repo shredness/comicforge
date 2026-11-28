@@ -34,16 +34,25 @@ def _cmd_info(a):
 
 
 def _cmd_tag(a):
-    fields = dict(kv.split("=", 1) for kv in a.set)
+    fields = dict(kv.split("=", 1) for kv in (a.set or []))
+    if not fields and not a.clear:
+        print("error: give --set TAG=VALUE and/or --clear TAG", file=sys.stderr)
+        return 1
+    bad = [t for t in list(fields) + list(a.clear or []) if t not in comicinfo.TAGS or t == "PageCount"]
+    if bad:
+        print(f"error: not editable ComicInfo field(s): {', '.join(bad)}", file=sys.stderr)
+        return 1
     return _apply(a, fields)
 
 
 def _apply(a, fields):
+    clear = getattr(a, "clear", None) or []
     if not a.run:
-        print(json.dumps(fields, indent=2, ensure_ascii=False))
+        print(json.dumps(comicinfo.merge_fields(comicinfo.read_comicinfo(a.file), fields, not a.fill_blank, clear),
+                         indent=2, ensure_ascii=False))
         print("(dry run; pass --run to write)")
         return 0
-    merged = comicinfo.write_comicinfo(a.file, fields, overwrite=not a.fill_blank, scratch_dir=a.scratch)
+    merged = comicinfo.write_comicinfo(a.file, fields, overwrite=not a.fill_blank, scratch_dir=a.scratch, clear=clear)
     print(json.dumps(merged, indent=2, ensure_ascii=False))
     return 0
 
@@ -239,7 +248,8 @@ def main(argv=None):
 
     s = sub.add_parser("tag", help="write ComicInfo fields: tag FILE --set Series=X --set Number=1 --run")
     s.add_argument("file")
-    s.add_argument("--set", action="append", required=True, metavar="TAG=VALUE")
+    s.add_argument("--set", action="append", metavar="TAG=VALUE")
+    s.add_argument("--clear", action="append", metavar="TAG", help="remove a field")
     s.add_argument("--fill-blank", action="store_true", help="only fill empty fields")
     s.add_argument("--run", action="store_true")
     s.add_argument("--scratch")

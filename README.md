@@ -46,7 +46,7 @@ The container is hardened: non-root (`99:100`, OMV `nobody:users`), read-only ro
 
 - **Tasks:** check comics, fix mislabelled `.cbz`, convert to CBZ, tag from ComicVine, update the ComicVine database. Each runs on the chosen folder and everything inside it.
 - **Dry run by default.** Nothing is written until **Apply changes** is switched on; convert and tag ask for confirmation first.
-- **Results** are filterable by status. Rows that could not be matched have a **Resolve** button: search ComicVine or Metron, pick the series, preview the metadata, apply it to that one file.
+- **Results** are filterable by status. Rows that could not be matched have a **Resolve** button: paste a known ComicVine ID, or search ComicVine or Metron and pick the series, or edit the metadata by hand; preview, then apply it to that one file.
 - One job at a time, with cancel. Logs and results are kept under `STATE_DIR/jobs` (last 60 jobs) and survive a restart; a job that was running when the process died is marked interrupted.
 
 Security: the UI can change and delete files, so it will not start without `COMICFORGE_UI_PASSWORD` (or `_FILE`). `COMICFORGE_UI_ALLOW_NO_AUTH=1` overrides that for a trusted loopback only. It uses HTTP Basic auth over plain HTTP, so keep the published port on loopback or a trusted LAN address, or put it behind a TLS reverse proxy, and do not expose it to the internet. State-changing requests need an `X-Requested-With` header and a same-origin `Origin`, every path is resolved inside the library root (symlinks included), and file names are only ever displayed as text. `/healthz` is the one unauthenticated endpoint.
@@ -64,7 +64,7 @@ comicforge tag-library PATH [--run] [--retag] [--metron] [--report out.tsv] [--l
 comicforge status                              # database state and which settings are set (no secrets)
 
 comicforge info FILE.cbz                       # print a file's ComicInfo as JSON
-comicforge tag FILE.cbz --set Series=Binary --set Number=1 [--fill-blank] [--run]
+comicforge tag FILE.cbz --set Series=Binary --set Number=1 [--clear Writer] [--fill-blank] [--run]
 comicforge lookup --series Binary --number 1 --year 2025
 comicforge tag-cv FILE.cbz --series Binary --number 1 [--year Y] [--volume-id N] [--run]
 comicforge tag-cv FILE.cbz --cv-id 4000-123456 [--run]           # known issue id or URL: exact
@@ -100,6 +100,10 @@ Rules worth knowing:
 
 - **One file:** in the web page, press **Resolve** on its row and paste the ID or URL into "Know the ComicVine ID?". An issue ID (`4000-…`) tags exactly that issue; a volume ID (`4050-…`) uses the issue number box. From the CLI, `tag-cv FILE --cv-id …`.
 - **A whole series:** put a `cvinfo` file in the series folder containing the volume URL (for example `https://comicvine.gamespot.com/binary/4050-12345/`). `tag-library` then pins every file below it to that volume.
+
+### When nothing matches
+
+In **Fix one file**, press **Edit by hand**. The form shows the core ComicInfo fields, filled from the file's existing metadata, or from its name when it has none. **Preview** shows exactly what will be stored; **Save to this file** writes it. Only changed fields are sent, emptying a field removes it, and everything else in the file is kept. **Check comics** rows also have **Edit** / **Tag** buttons, so any `.cbz` can be fixed this way. From the CLI: `comicforge tag FILE --set Series=X --set Number=1 --clear Writer --run`.
 
 A bare number is refused, because it could be either kind. IDs are looked up in the local database, so it needs to be reasonably current.
 

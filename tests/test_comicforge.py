@@ -259,3 +259,15 @@ def test_cli_applies_umask(monkeypatch):
         assert os.umask(0o002) == 0o002
     finally:
         os.umask(old)
+
+
+def test_cli_tag_clear(tmp_path, capsys):
+    import zipfile
+    from comicforge import cli, comicinfo
+    f = str(tmp_path / "a.cbz")
+    with zipfile.ZipFile(f, "w") as z:
+        z.writestr("1.jpg", b"x")
+    assert cli.main(["tag", f, "--set", "Series=A", "--set", "Writer=W", "--run"]) == 0
+    assert cli.main(["tag", f, "--clear", "Writer", "--run"]) == 0
+    assert "Writer" not in comicinfo.read_comicinfo(f) and comicinfo.read_comicinfo(f)["Series"] == "A"
+    assert cli.main(["tag", f, "--set", "Bogus=1"]) == 1
