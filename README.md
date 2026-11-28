@@ -1,111 +1,142 @@
 # comicforge
 
-Headless CBR/RAR/7z → CBZ conversion and ComicInfo.xml tagging for a self-hosted comic library. No web UI, no accounts, no library database. Private use.
+A private, self-hosted toolbox that cleans up a comic library. It converts CBR/RAR/7z archives to CBZ, and writes `ComicInfo.xml` metadata into the files from ComicVine and Metron, so a reader such as Komga, Kavita or Grimmory can pick the books up properly.
 
-Derived in part from [CLU](https://github.com/allaboutduncan/clu-comics) (GPL-3.0). See `NOTICE`.
+It runs headless from the command line, or through a small password-protected web page for the same jobs. For private use only.
 
-## Requirements
-Python 3.10+, `defusedxml`, and one of `unrar` / `7z` / `unar` on the PATH.
+## What it is, and what it isn't
 
-## Commands
-Anything that changes files is a dry run unless `--run` is passed.
+comicforge works on files and folders. You point it at your library, it reports what it would do, and only then does it change anything.
 
-```
-comicforge fix-names PATH              # list .cbz files that are really RAR/7z
-comicforge fix-names PATH --run        # rename them to .cbr
-comicforge convert PATH                # list what would convert
-comicforge convert PATH --run --scratch /tmp
-comicforge info FILE.cbz               # print ComicInfo fields as JSON
-comicforge tag FILE.cbz --set Series=Binary --set Number=1 [--fill-blank] --run
-comicforge sync-comicvine [--check|--force]   # refresh the local ComicVine database
-comicforge lookup --series Binary --number 1 --year 2025
-comicforge tag-cv FILE.cbz --series Binary --number 1 --year 2025 [--volume-id N] --run
-comicforge parse /data [--only low none]        # how names/folders parse; no database, no changes
-comicforge tag-library /data --report out.tsv   # dry run: what would be tagged, and why not
-comicforge tag-library /data --run [--retag]    # tag every confident match
-comicforge status                      # database state + which settings are set (never prints secrets)
-```
+- **Converts** `.cbr`, `.rar` and `.7z` to `.cbz`, and finds `.cbz` files that are really RAR/7z in disguise.
+- **Tags** each `.cbz` with `ComicInfo.xml` (series, number, title, year, credits, characters, summary, links back to ComicVine/Metron), matched from the file and folder names.
+- **Keeps its own ComicVine database** (a public SQLite dump that it refreshes only when the mirror changes), so tagging is local and fast and needs no ComicVine account.
+- **Never guesses.** If a name could be several series, it lists the candidates and writes nothing. You settle those by hand.
 
-`tag` and `tag-cv` are dry runs until `--run`. `tag-cv` writes only on a confident match: the series name must match a ComicVine volume token-for-token, and when several volumes share a name it uses the year (volume start year, or the issue's cover year) to pick one. If it still can't decide it writes nothing, lists the candidates, and you choose with `--volume-id`.
+It is deliberately not a reader, a library browser, a user system, or a scheduler. It was carved out of [CLU](https://github.com/allaboutduncan/clu-comics) (GPL-3.0, see `NOTICE`) to keep the useful core without the rest.
 
-## Tagging a library
-Run `parse` first. It shows the series, number and year read from each name and from the folders (`__Publisher/Character/Year Series/` and similar), and `--only low none` lists the names it could not read. Then `tag-library` as a dry run: every `.cbz` is reported as `would-tag`, `ambiguous` (several ComicVine volumes fit; candidates listed), `no-volume`, `no-issue`, `unparsed`, `needs-convert` (still a `.cbr`) or `skipped-has-comicinfo`. Only `would-tag` files are written with `--run`, and files that already have a `ComicInfo.xml` are left alone unless you pass `--retag`.
+## The usual order of work
 
-Folders starting with `_` are treated as containers (publisher, misc), never as series names, and are never skipped. Files with no issue number are matched only to single-issue ComicVine volumes (one-shots, graphic novels). A `v01`-style trade name is not guessed and lands in the report.
+1. **Back up the library.** Conversion deletes originals (after verifying the new file) and tagging rewrites files.
+2. **Fix mislabelled files:** `.cbz` files that are really RAR/7z are renamed `.cbr`.
+3. **Convert** everything `.cbr`/`.rar` to `.cbz`.
+4. **Update the ComicVine database** (one download, then it only refreshes when the mirror changes).
+5. **Check names** (read-only) to see how every file and folder is understood.
+6. **Tag** as a dry run, read the report, then apply.
+7. **Resolve** what is left: pick the right series by hand for one-shots and other unmatched files, from ComicVine or Metron.
 
-## Configuration
-Copy `.env.example` to `.env` next to `compose.yaml`, fill it in, and `chmod 600 .env`. `.env` and `secrets/` are git-ignored, and CI fails if either is tracked.
+Every step is a dry run until you say otherwise (`--run` on the command line, **Apply changes** in the web page).
 
-| Setting | Needed for | Notes |
-|---|---|---|
-| `VOLUME_ROOT` | everything | the app's own volume: `state/` (ComicVine database, several GB) and `scratch/` (extraction). Override with `STATE_DIR` / `SCRATCH_DIR` |
-| `COMICS_DIR` | everything | the library, kept **outside** the app volume; mounted at `/data` |
-| `PUID`, `PGID` | everything | default `99:100` (OMV `nobody:users`) |
-| `COMICVINE_DUMP_URL` | optional | the local ComicVine database needs **no credentials**; override only to use a different mirror |
-| `METRON_API_TOKEN` | Metron (not built yet) | token only; Metron's client dropped username/password |
-| `COMICVINE_API_KEY` | optional | live API lookups only, not the local database |
-
-Any setting also accepts `NAME_FILE=/path` (for example `METRON_API_TOKEN_FILE=/run/secrets/metron_api_token`). The file wins, and an unreadable file is an error. Output and logs never include secret values.
-
-The ComicVine database comes from a community mirror, not from ComicVine. Sync is probe-first (one HEAD request), downloads only when the mirror's version changed, verifies the archive and schema, and swaps the file in atomically, so a failed run leaves the installed copy alone. A daily host cron or Dockhand schedule running `sync-comicvine` is cheap.
-
-Conversion is all-or-nothing and the original is deleted only after the new CBZ reopens, passes a CRC test, and has at least as many pages as the source. Only dot-hidden names are skipped; folders starting with `_` are always included.
-
-## Docker
-Every push to `main` runs tests (Python 3.10/3.12/3.13), builds the image, smoke-tests it under the same restrictions as `compose.yaml` (non-root, read-only root, no capabilities), and publishes `ghcr.io/shredness/comicforge:latest` plus a `:<sha>` tag. Pull requests run the same checks without publishing.
-
-The image bundles `unrar`, `7z` and `unar`. Run it as a one-shot tool (dry run unless `--run`):
+## Quick start (Docker)
 
 ```
-export COMICS_DIR=/path/to/comics SCRATCH_DIR=/path/to/local/scratch
-docker compose run --rm comicforge fix-names /data
-docker compose run --rm comicforge convert /data --run
+cp .env.example .env && chmod 600 .env     # fill in paths and COMICFORGE_UI_PASSWORD
+mkdir -p $VOLUME_ROOT/state $VOLUME_ROOT/scratch
+chown -R 99:100 $VOLUME_ROOT/state $VOLUME_ROOT/scratch
+docker compose up -d
 ```
 
-`SCRATCH_DIR` should be a local disk, not the data mount. Extraction and zip assembly happen there. Default user is `99:100` (OMV `nobody:users`); override with `PUID`/`PGID`.
+Open `http://<host>:26642`, sign in (any username, your `COMICFORGE_UI_PASSWORD`), and run **ComicVine database** with **Apply changes** on once to install the database. The image is `ghcr.io/shredness/comicforge:latest`. For a private repo, give the registry a token with `read:packages` or change the package's visibility.
 
-GHCR packages from a private repo are private: add `ghcr.io` as a registry with a token that has `read:packages`, or change the package visibility.
-
-## Metron
-
-Needs `METRON_API_TOKEN` (create it on your metron.cloud account page; username/password is no
-longer used). Metron allows at least 20 requests/minute and 5,000/day; on a 429 the client waits
-the `Retry-After` it is given (up to about 75 s) and otherwise stops with an error.
-
-```
-comicforge metron-lookup --series-id 1234 --number 5      # print ComicInfo, write nothing
-comicforge metron-lookup --series Binary --year 2025 --number 1
-comicforge tag-metron FILE.cbz --series-id 1234 --number 5 [--run]
-```
-
-`--series-id` is the Metron id from a folder's `cvinfo` (`series_id:`) or `series.json`
-(`metron_id`). Name lookups need an exact series name; same-name series are listed, never
-guessed. Notes carry `urn:metron:issue:<id>` (and the ComicVine urn when Metron knows it).
-
-**In bulk:** `comicforge tag-library DIR --metron` (or the "Fall back to Metron" box in the UI)
-tries Metron only for rows ComicVine could not settle (ambiguous, no volume, no issue) and only
-where the folder's `cvinfo`/`series.json` gives a Metron series id; name-only searches are not
-attempted in bulk because of the rate limit (about 10 files/minute, two requests each). If Metron
-errors (bad token, limit reached) it is switched off for the rest of the run and ComicVine tagging
-carries on. The report has a `source` column. In the UI's **Resolve** panel pick "Metron" as the
-source to search and apply a single file.
+The container is hardened: non-root (`99:100`, OMV `nobody:users`), read-only root filesystem, all capabilities dropped, `no-new-privileges`. The library is mounted at `/data` and lives **outside** the app's own volume.
 
 ## Web UI
 
-`comicforge serve` (the default in `compose.yaml`) runs a small web page that wraps the same
-commands: pick a folder, choose a task, watch the log, then review a results table. Everything
-is a dry run unless **Apply changes** is ticked. Rows ComicVine could not match have a
-**Resolve** button: search a volume, pick it, preview the ComicInfo, apply it to that one file
-(for loose one-shots).
+`comicforge serve` (the default command in `compose.yaml`) serves a page with a task list, a folder picker, a live log and a results table.
 
-- One job at a time; the log and results persist under `STATE_DIR/jobs` (last 60 jobs).
-- **Password required.** Set `COMICFORGE_UI_PASSWORD` (or `_FILE`). Without it the server refuses
-  to start; `COMICFORGE_UI_ALLOW_NO_AUTH=1` overrides that for a trusted loopback only.
-- HTTP Basic auth over plain HTTP: keep the published port on loopback or a trusted LAN
-  address, or put it behind a TLS reverse proxy. Do not expose it to the internet.
-- State-changing requests need an `X-Requested-With` header and a same-origin `Origin`; every
-  path is resolved inside the library root (symlinks included); file names are rendered as text.
-- Library root is `COMICFORGE_LIBRARY` (default `/data`). `/healthz` is unauthenticated.
+- **Tasks:** check names, fix mislabelled `.cbz`, convert to CBZ, tag from ComicVine, update the ComicVine database. Each runs on the chosen folder and everything inside it.
+- **Dry run by default.** Nothing is written until **Apply changes** is switched on; convert and tag ask for confirmation first.
+- **Results** are filterable by status. Rows that could not be matched have a **Resolve** button: search ComicVine or Metron, pick the series, preview the metadata, apply it to that one file.
+- One job at a time, with cancel. Logs and results are kept under `STATE_DIR/jobs` (last 60 jobs) and survive a restart; a job that was running when the process died is marked interrupted.
 
-## Roadmap
-ComicVine SQLite dump sync, Metron client, matcher, `run` command for the full sequence.
+Security: the UI can change and delete files, so it will not start without `COMICFORGE_UI_PASSWORD` (or `_FILE`). `COMICFORGE_UI_ALLOW_NO_AUTH=1` overrides that for a trusted loopback only. It uses HTTP Basic auth over plain HTTP, so keep the published port on loopback or a trusted LAN address, or put it behind a TLS reverse proxy, and do not expose it to the internet. State-changing requests need an `X-Requested-With` header and a same-origin `Origin`, every path is resolved inside the library root (symlinks included), and file names are only ever displayed as text. `/healthz` is the one unauthenticated endpoint.
+
+## Command line
+
+Anything that changes files is a dry run unless `--run` is passed. In Docker: `docker compose run --rm comicforge <command>`.
+
+```
+comicforge fix-names PATH [--run]              # .cbz files that are really RAR/7z -> .cbr
+comicforge convert PATH [--run] [--keep-original] [--scratch DIR]
+comicforge sync-comicvine [--check|--force]    # refresh the local ComicVine database
+comicforge parse PATH [--only low none]        # how names and folders are read; no changes
+comicforge tag-library PATH [--run] [--retag] [--metron] [--report out.tsv] [--limit N]
+comicforge status                              # database state and which settings are set (no secrets)
+
+comicforge info FILE.cbz                       # print a file's ComicInfo as JSON
+comicforge tag FILE.cbz --set Series=Binary --set Number=1 [--fill-blank] [--run]
+comicforge lookup --series Binary --number 1 --year 2025
+comicforge tag-cv FILE.cbz --series Binary --number 1 [--year Y] [--volume-id N] [--run]
+comicforge metron-lookup --series-id 1234 --number 5      # or --series NAME --year Y
+comicforge tag-metron FILE.cbz --series-id 1234 --number 5 [--run]
+comicforge serve [--port 26642] [--library DIR]
+```
+
+## How matching works
+
+`parse` shows the series, number and year read from each file name and from its folders (`__Publisher/_Creator/Series/`, `Series/2015/`, `Series/2025 Series/`, and similar). Then `tag-library` reports every `.cbz` as one of:
+
+| Status | Meaning |
+|---|---|
+| `would-tag` / `tagged` | confident match |
+| `ambiguous` | several ComicVine volumes fit; candidates are listed |
+| `no-volume`, `no-issue` | series or issue not found |
+| `volume-mismatch`, `hint-conflict` | a folder's `cvinfo`/`series.json` disagrees with the file name or with each other |
+| `unparsed` | no series name could be read |
+| `needs-convert` | still a `.cbr` |
+| `skipped-has-comicinfo` | already tagged (use `--retag` to rewrite) |
+
+Rules worth knowing:
+
+- The series name must match a ComicVine volume token-for-token. When several volumes share a name, the year (volume start year or the issue's cover year) or a folder's start-year hint decides; if it still can't, nothing is written.
+- A folder's `cvinfo` (a ComicVine volume URL) or `series.json` (`comicid`, `metron_id`) pins the volume exactly. Those hints stop at the first `_` folder, because a `cvinfo` in a publisher or misc container describes nothing beneath it.
+- Files with no issue number match only single-issue volumes (one-shots, graphic novels). A `v01`-style trade name is not guessed and lands in the report.
+- Folders starting with `_` are containers, never series names, and are never skipped. Only dot-hidden names are skipped.
+- `Volume` in the tag is the series start year, matching CLU, so files tagged by either tool agree.
+
+## Metron
+
+Needs `METRON_API_TOKEN` (create it on your metron.cloud account page; username/password is no longer used). Metron allows at least 20 requests/minute and 5,000/day; on a 429 the client waits the `Retry-After` it is given (up to about 75 s) and otherwise stops with an error.
+
+`--series-id` is the Metron id from a folder's `cvinfo` (`series_id:`) or `series.json` (`metron_id`). Name lookups need an exact series name; same-name series are listed, never guessed.
+
+In bulk, `tag-library --metron` (or the matching box in the web page) tries Metron only for rows ComicVine could not settle, and only where the folder gives a Metron series id. Name-only searches are not attempted in bulk because of the rate limit (about 10 files a minute). If Metron errors, it is switched off for the rest of the run and ComicVine tagging carries on. The report's `source` column shows which one tagged each file.
+
+## Configuration
+
+Copy `.env.example` to `.env` next to `compose.yaml`. `.env` and `secrets/` are git-ignored, and CI fails if either is tracked.
+
+| Setting | Notes |
+|---|---|
+| `VOLUME_ROOT` | the app's own volume: `state/` (ComicVine database, several GB) and `scratch/` (extraction). Override with `STATE_DIR` / `SCRATCH_DIR`. Create both and `chown 99:100` |
+| `COMICS_DIR` | the library, kept outside the app volume; mounted at `/data` |
+| `PUID`, `PGID` | container user, default `99:100` |
+| `COMICFORGE_UI_PASSWORD` | required to start the web UI |
+| `UI_BIND`, `UI_PORT` | published address and port; default `127.0.0.1:26642` |
+| `METRON_API_TOKEN` | Metron lookups |
+| `COMICVINE_DUMP_URL` | optional; only to use a different mirror. A bare host gets `https://` and `/localcv.zip` added |
+| `COMICVINE_API_KEY` | optional; live ComicVine API only, not the local database |
+
+Any setting also accepts `NAME_FILE=/path` (for example `METRON_API_TOKEN_FILE=/run/secrets/metron_api_token`). The file wins, and an unreadable file is an error. Output, logs and the web page never include secret values.
+
+The ComicVine database comes from a community mirror (`localcv.nerdfirehurricane.com`), not from ComicVine, and needs no credentials. Sync is probe-first (one HEAD request), downloads about 570 MB only when the mirror's copy changed, verifies the archive and schema, and swaps it in atomically, so a failed run leaves the installed copy alone.
+
+## Safety guarantees
+
+- Conversion is all-or-nothing: the original is deleted only after the new CBZ reopens, passes a CRC test, and has at least as many pages as the source. Extraction tries `unrar`, then `7z`, then `unar`.
+- Archives are built on local scratch space and then moved into place, which avoids failures on mergerfs/FUSE mounts.
+- Tagging verifies the page count after rewriting.
+- Dry run is the default everywhere; the web page and the CLI behave the same.
+
+## Development
+
+```
+pip install -e ".[test]" pyflakes
+pyflakes comicforge tests scripts && pytest -q
+```
+
+Every push to `main` runs the tests (Python 3.10, 3.12, 3.13), builds the image, smoke-tests it under the same restrictions as `compose.yaml` with real `unrar`/`7z`, and publishes `ghcr.io/shredness/comicforge:latest` plus a `:<sha>` tag. Pull requests run the same checks without publishing.
+
+## License
+
+GPL-3.0-or-later. Derived in part from CLU; see `NOTICE`.
