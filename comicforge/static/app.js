@@ -20,6 +20,27 @@ async function api(method, url, body) {
   return data;
 }
 
+// ---- time ------------------------------------------------------------------
+function when(iso) { const d = new Date(iso); return isNaN(d) ? null : d; }
+function ago(iso) {
+  const d = when(iso); if (!d) return iso || "";
+  const s = Math.round((Date.now() - d) / 1000);
+  if (s < 45) return "just now";
+  if (s < 3600) return Math.round(s / 60) + " min ago";
+  if (s < 86400) return Math.round(s / 3600) + " h ago";
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + ", " + d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+function took(a, b) {
+  const x = when(a), y = when(b); if (!x) return "";
+  let s = Math.max(0, Math.round(((y || new Date()) - x) / 1000));
+  if (s < 60) return s + " s";
+  const m = Math.floor(s / 60); s %= 60;
+  return m < 60 ? m + " min " + s + " s" : Math.floor(m / 60) + " h " + (m % 60) + " min";
+}
+function countsText(summary) {
+  return Object.entries(summary || {}).filter(([, v]) => typeof v === "number").map(([k, v]) => v + " " + k).join(", ");
+}
+
 // ---- tasks ---------------------------------------------------------------
 const TASKS = {
   "parse": { title: "Check names", writes: false, short: "Read-only report of how each file name is understood.",
@@ -120,7 +141,8 @@ async function browse(path) {
   if (d.parent !== null) ul.append(el("li", { class: "up", onclick: () => browse(d.parent) }, "..  up one level"));
   for (const name of d.dirs) ul.append(el("li", { onclick: () => browse((d.path ? d.path + "/" : "") + name) }, name));
   if (!d.dirs.length && d.parent === null) ul.append(el("li", { class: "up" }, "No folders here"));
-  $("comiccount").textContent = "Runs on this folder and everything inside it. " + d.comics + " comic file" + (d.comics === 1 ? "" : "s") + " sit directly in this folder.";
+  const here = d.comics ? d.comics + " comic file" + (d.comics === 1 ? "" : "s") + " directly here, " : "";
+  $("comiccount").replaceChildren(el("b", {}, "Runs on /" + d.path), el("span", {}, " " + (here ? "(" + here + "plus every subfolder)" : "and every subfolder")));
 }
 
 async function start() {
@@ -169,7 +191,12 @@ async function poll() {
   let j;
   try { j = await api("GET", "/api/jobs/" + state.jobId + "?since=" + state.next); }
   catch (e) { $("startmsg").textContent = e.message; return; }
-  if (state.next === 0 && !j.log.length && j.status !== "running") $("log").replaceChildren(el("div", { class: "empty" }, "This job wrote no log lines."));
+  const finished = !["running", "queued"].includes(j.status);
+  if (state.next === 0 && !j.log.length && finished) {
+    const out = countsText(j.summary);
+    $("log").replaceChildren(el("div", { class: "empty" }, j.status === "done" ? "Finished" + (out ? ": " + out + "." : ".") + " Nothing needed attention, so there is no log." : "No log lines."));
+  }
+  $("log").classList.toggle("quiet", state.next === 0 && !j.log.length && finished);
   if (j.log.length) { if (state.next === 0) $("log").replaceChildren(); appendLog(j.log); }
   state.next = j.next;
   $("job").dataset.state = j.status;
@@ -177,11 +204,12 @@ async function poll() {
   chip.className = "chip " + ({ running: "run", done: "good", failed: "bad", interrupted: "warn", cancelled: "warn" }[j.status] || "");
   const m = $("jobmeta"); m.replaceChildren();
   m.append(metaRow("Task", (TASKS[j.kind] || { title: j.kind }).title));
-  if (j.params.path !== undefined) m.append(metaRow("Folder", "/" + j.params.path));
-  if (j.kind !== "sync-comicvine") m.append(metaRow("Mode", j.params.run ? "applied" : "dry run", j.params.run ? "apply" : "dry"));
-  if (j.started) m.append(metaRow("Started", j.started.replace("T", " ")));
-  if (j.ended) m.append(metaRow("Ended", j.ended.replace("T", " ")));
-  for (const [k, v] of Object.entries(j.summary || {})) if (typeof v !== "boolean") m.append(metaRow(k, typeof v === "object" ? JSON.stringify(v) : v));
+  if (j.params.path !== undefined) m.append(metaRow("Folder", "/" + j.params.path, "mono"));
+  if (!["sync-comicvine", "parse"].includes(j.kind)) m.append(metaRow("Mode", j.params.run ? "Applied" : "Dry run", j.params.run ? "apply" : "dry"));
+  if (j.started) m.append(metaRow("Started", ago(j.started)));
+  if (j.started) m.append(metaRow(j.ended ? "Took" : "Running for", took(j.started, j.ended)));
+  if (j.summary && j.summary.error) m.append(metaRow("Error", j.summary.error, "apply"));
+  if (j.summary && j.summary.result) m.append(metaRow("Result", typeof j.summary.result === "object" ? JSON.stringify(j.summary.result) : j.summary.result));
   $("cancel").hidden = j.status !== "running";
   if (j.status === "running" || j.status === "queued") { timer = setTimeout(poll, 1000); }
   else { refreshHistory(); refreshStatus(); if (state.rowsFor !== j.id) { state.rowsFor = j.id; loadRows(); } }
@@ -207,7 +235,8 @@ async function loadRows() {
   tiles.append(mk("all", all, ""));
   for (const [s, n] of Object.entries(d.counts)) tiles.append(mk(s, n, s));
   const tag = d.rows.length && "volume_id" in d.rows[0];
-  const cols = tag ? ["status", "path", "series", "number", "year", "cv_series", "source", "detail"] : ["status", "path", "detail"];
+  let cols = tag ? ["status", "path", "series", "number", "year", "cv_series", "source", "detail"] : ["status", "path", "series", "number", "year", "detail"];
+  cols = cols.filter((c) => c === "status" || c === "path" || d.rows.some((r) => r[c] !== undefined && r[c] !== ""));
   $("thead").replaceChildren(el("tr", {}, ...cols.map((c) => el("th", {}, c === "cv_series" ? "matched series" : c)), tag ? el("th", {}, "") : null));
   const body = $("rows"); body.replaceChildren();
   for (const r of d.rows) {
@@ -215,7 +244,8 @@ async function loadRows() {
     for (const c of cols) {
       if (c === "status") tr.append(el("td", {}, el("span", { class: "st " + tone(r.status) }, r.status)));
       else if (c === "path") tr.append(pathCell(r.path));
-      else tr.append(el("td", { class: c === "detail" ? "detail" : "" }, r[c] === undefined ? "" : r[c]));
+      else if (c === "cv_series") tr.append(el("td", {}, r.cv_series ? r.cv_series + (r.cv_start_year ? " (" + r.cv_start_year + ")" : "") : ""));
+      else tr.append(el("td", { class: c === "detail" ? "detail" : c === "number" || c === "year" ? "num" : "" }, r[c] === undefined ? "" : r[c]));
     }
     if (tag) tr.append(el("td", {}, RESOLVABLE.has(r.status) && r.path.toLowerCase().endsWith(".cbz") ? el("button", { class: "ghost", type: "button", onclick: () => openResolve(r) }, "Resolve") : null));
     body.append(tr);
@@ -261,8 +291,9 @@ async function refreshHistory() {
   for (const j of d.jobs.slice(0, 15)) {
     const t = tone(j.status) || (j.status === "running" ? "plan" : "");
     const li = el("li", { tabindex: "0" }, el("span", { class: "dot " + t }), el("span", { class: "what" }, (TASKS[j.kind] || { title: j.kind }).title),
-      el("span", { class: "where" }, j.params.path !== undefined ? "/" + j.params.path + (j.params.run ? " (applied)" : "") : j.status),
-      el("span", { class: "when" }, (j.started || j.id).replace("T", " ")));
+      el("span", { class: "where" }, (j.params.path !== undefined ? "/" + j.params.path : "") + (["sync-comicvine", "parse"].includes(j.kind) ? "" : (j.params.run ? "  applied" : "  dry run"))),
+      el("span", { class: "sum" }, j.status === "done" ? countsText(j.summary) : j.status),
+      el("span", { class: "when", title: j.started || "" }, ago(j.started || "")));
     li.addEventListener("click", () => watch(j.id));
     li.addEventListener("keydown", (e) => { if (e.key === "Enter") watch(j.id); });
     ul.append(li);
@@ -277,6 +308,7 @@ $("rsource").addEventListener("change", () => { state.pick = null; $("rcands").r
 $("rpreview").addEventListener("click", () => rcall("preview"));
 $("rapply").addEventListener("click", () => rcall("apply"));
 $("rclose").addEventListener("click", () => { $("resolve").hidden = true; });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("resolve").hidden) $("resolve").hidden = true; });
 buildNav(); selectTask("parse");
 browse("").catch((e) => { $("comiccount").textContent = e.message; });
-refreshStatus(); refreshHistory(); setInterval(refreshStatus, 6000);
+refreshStatus(); refreshHistory(); setInterval(refreshStatus, 6000); setInterval(() => { if (!state.jobId || $("job").dataset.state !== "running") refreshHistory(); }, 60000);

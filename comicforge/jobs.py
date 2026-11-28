@@ -157,7 +157,7 @@ class Manager:
 
     # ---- execution -----------------------------------------------------
     def _run(self, job):
-        job.status, job.started = "running", time.strftime("%Y-%m-%dT%H:%M:%S")
+        job.status, job.started = "running", _now()
         final = "done"
         try:
             getattr(self, "_do_" + job.kind.replace("-", "_"))(job)
@@ -169,7 +169,7 @@ class Manager:
             job.log(f"error: {job.summary['error']}")
             job.log(config.redact(traceback.format_exc(limit=3)))
         finally:
-            job.ended = time.strftime("%Y-%m-%dT%H:%M:%S")
+            job.ended = _now()
             try:
                 self._save(job, final)
                 job.status = final
@@ -229,6 +229,12 @@ class Manager:
         for r in rows:       # report paths relative to the library root, not the job's folder
             r["path"] = os.path.normpath(os.path.join(prefix, r["path"])) if prefix != "." else r["path"]
         job.rows, job.summary = rows, dict(counts, had_failures=failed)
+
+
+def _now():
+    """Timestamp with UTC offset, so the browser can show local and relative times."""
+    from datetime import datetime
+    return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
 def _counts(rows):
