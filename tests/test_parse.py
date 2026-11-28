@@ -401,3 +401,19 @@ def test_check_comics_reports_folder_pin(tmp_path):
     assert rows["Batman"]["series_id"] == "ignored" and "more than one series" in rows["Batman"]["detail"]
     assert rows["Monstress"]["series_id"] == "pinned"
     assert rows["Plain"]["series_id"] == ""
+
+
+def test_series_json_gets_the_same_scope(tmp_path):
+    import json
+    import zipfile
+    from comicforge import parse
+    bat = tmp_path / "Batman"
+    (bat / "Detective Comics").mkdir(parents=True)
+    (bat / "series.json").write_text(json.dumps({"metadata": {"comicid": 796}}))
+    h = parse.volume_hint(str(bat / "Detective Comics" / "Detective Comics 001.cbz"))
+    assert h["cv"] is None and h["ignored"].startswith("series.json in Batman/")
+    assert parse.volume_hint(str(bat / "Batman 001.cbz"))["cv"] == 796
+    with zipfile.ZipFile(bat / "Batman 001.cbz", "w") as z:
+        z.writestr("1.jpg", b"x")
+    row = [r for r in parse.scan(str(tmp_path)) if r["path"].endswith("Batman 001.cbz")][0]
+    assert row["series_id"] == "series.json"

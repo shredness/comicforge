@@ -211,6 +211,7 @@ def _read_hint(folder):
     """ComicVine volume id (and Metron series id) written into one folder by Mylar/CLU."""
     cv = metron = None
     conflict = pinned = False
+    files = []
     try:
         with open(os.path.join(folder, "cvinfo"), encoding="utf-8", errors="replace") as f:
             text = f.read()
@@ -219,6 +220,8 @@ def _read_hint(folder):
         cv = int(m.group(1)) if m else None
         m = re.search(r"^\s*series_id\s*:\s*(\d+)", text, re.M)
         metron = int(m.group(1)) if m else None
+        if cv or metron:
+            files.append("cvinfo")
     except OSError:
         pass
     try:
@@ -231,9 +234,11 @@ def _read_hint(folder):
         cv = cv or jid
         mid = str(md.get("metron_id") or "").strip()
         metron = metron or (int(mid) if mid.isdigit() else None)
+        if jid or mid.isdigit():
+            files.append("series.json")
     except (OSError, ValueError, AttributeError):
         pass
-    return {"cv": cv, "metron": metron, "conflict": conflict, "pinned": pinned}
+    return {"cv": cv, "metron": metron, "conflict": conflict, "pinned": pinned, "files": files}
 
 
 PIN_MARK = "# pinned with comicforge"
@@ -317,7 +322,8 @@ def volume_hint(path, cache=None):
                 cache[d] = hint
         if hint["cv"] or hint["metron"] or hint["conflict"]:
             if crossed:
-                return dict(none, ignored=f"cvinfo in {name}/ ignored: it covers more than one series ({crossed}/ is below it)")
+                what = " and ".join(hint.get("files") or ["cvinfo"])
+                return dict(none, ignored=f"{what} in {name}/ ignored: it covers more than one series ({crossed}/ is below it)")
             return dict(hint, folder=d, ignored="")
         if not crossed and not is_split_folder(name):
             crossed = name
@@ -390,7 +396,7 @@ def scan(root, cancelled=None):
         if h["conflict"]:
             pin = "conflict"
         elif h["cv"] or h["metron"]:
-            pin = "pinned" if h["pinned"] else "cvinfo"
+            pin = "pinned" if h["pinned"] else " + ".join(h.get("files") or ["cvinfo"])
         else:
             pin = "ignored" if h["ignored"] else ""
         detail = info.get("error") if state == "unreadable" else (
