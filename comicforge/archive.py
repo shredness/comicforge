@@ -227,11 +227,14 @@ def place_file(src, dest):
             shutil.copyfileobj(inp, out, 1024 * 1024)
             out.flush()
             os.fsync(out.fileno())
-        if mode is not None:
-            try:
-                os.chmod(part, mode)          # our own new file, so this is allowed
-            except OSError:
-                pass
+        if mode is None:                      # new file: normal permissions under the umask
+            cur = os.umask(0)
+            os.umask(cur)
+            mode = 0o666 & ~cur
+        try:
+            os.chmod(part, mode)              # our own new file, so this is allowed
+        except OSError:
+            pass
         os.replace(part, dest)
     except BaseException:
         try:

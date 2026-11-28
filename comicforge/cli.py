@@ -197,7 +197,17 @@ def _cmd_tag_metron(a):
     return _apply(a, res["fields"])
 
 
+def apply_umask():
+    """Honor UMASK (default 002) so files stay group-writable for SMB users and readers."""
+    raw = os.environ.get("UMASK", "002").strip() or "002"
+    try:
+        os.umask(int(raw, 8) & 0o777)
+    except ValueError:
+        print(f"warning: ignoring invalid UMASK={raw!r}", file=sys.stderr)
+
+
 def main(argv=None):
+    apply_umask()
     p = argparse.ArgumentParser(prog="comicforge")
     sub = p.add_subparsers(dest="cmd", required=True)
 

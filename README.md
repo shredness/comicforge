@@ -111,6 +111,7 @@ Copy `.env.example` to `.env` next to `compose.yaml`. `.env` and `secrets/` are 
 | `VOLUME_ROOT` | the app's own volume: `state/` (ComicVine database, several GB) and `scratch/` (extraction). Override with `STATE_DIR` / `SCRATCH_DIR`. Create both and `chown 99:100` |
 | `COMICS_DIR` | the library, kept outside the app volume; mounted at `/data` |
 | `PUID`, `PGID` | container user, default `99:100` |
+| `UMASK` | default `002`: files comicforge writes are `664`, so SMB users in the same group can still edit and delete them |
 | `COMICFORGE_UI_PASSWORD` | required to start the web UI |
 | `UI_BIND`, `UI_PORT` | published address and port; default `127.0.0.1:26642` |
 | `METRON_API_TOKEN` | Metron lookups |
@@ -126,6 +127,7 @@ The ComicVine database comes from a community mirror (`localcv.nerdfirehurricane
 - Conversion is all-or-nothing: the original is deleted only after the new CBZ reopens, passes a CRC test, and has at least as many pages as the source. Extraction tries `unrar`, then `7z`, then `unar`.
 - Archives are built on local scratch space and then moved into place, which avoids failures on mergerfs/FUSE mounts.
 - Tagging verifies the page count after rewriting.
+- Files are replaced by writing a hidden temp file in the same folder and renaming it over the original, so a failure never leaves a half-written file, and files owned by other users (for example written by CLU as root) are replaced without touching their ownership. This needs write access to the folder: give the library's folders group `users` and mode `2775` (`find DIR -type d -exec chmod 2775 {} +`) and both the container and SMB users can work in them.
 - Dry run is the default everywhere; the web page and the CLI behave the same.
 
 ## Development

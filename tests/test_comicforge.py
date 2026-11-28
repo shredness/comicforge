@@ -226,3 +226,36 @@ def test_place_file_failure_leaves_dest_untouched(tmp_path, monkeypatch):
         archive.place_file(str(src), str(dest))
     assert dest.read_bytes() == b"old"
     assert not [f for f in os.listdir(tmp_path) if f.endswith(".part")]
+
+
+def test_new_files_get_group_permissions_and_existing_keep_theirs(tmp_path):
+    import os
+    import stat
+    from comicforge import archive
+    old = os.umask(0o002)
+    try:
+        src = tmp_path / "s.cbz"
+        src.write_bytes(b"x")
+        new = tmp_path / "new.cbz"
+        archive.place_file(str(src), str(new))
+        assert stat.S_IMODE(os.stat(new).st_mode) == 0o664
+        keep = tmp_path / "keep.cbz"
+        keep.write_bytes(b"old")
+        os.chmod(keep, 0o640)
+        src.write_bytes(b"y")
+        archive.place_file(str(src), str(keep))
+        assert stat.S_IMODE(os.stat(keep).st_mode) == 0o640
+    finally:
+        os.umask(old)
+
+
+def test_cli_applies_umask(monkeypatch):
+    import os
+    from comicforge import cli
+    old = os.umask(0o077)
+    try:
+        monkeypatch.setenv("UMASK", "002")
+        cli.apply_umask()
+        assert os.umask(0o002) == 0o002
+    finally:
+        os.umask(old)
