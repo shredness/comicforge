@@ -3,79 +3,92 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
 <title>comicforge</title>
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<header>
-  <h1>comicforge</h1>
-  <div id="pills"></div>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="word">comicforge</span></div>
+  <div id="pills" class="pills" aria-live="polite"></div>
 </header>
-<main>
-  <section class="card" id="run">
-    <h2>Run a task</h2>
-    <label>Task
-      <select id="kind">
-        <option value="parse">Parse names (read-only report)</option>
-        <option value="fix-names">Fix mislabelled .cbz (really RAR/7z)</option>
-        <option value="convert">Convert .cbr to .cbz</option>
-        <option value="tag-library">Tag from ComicVine</option>
-        <option value="sync-comicvine">Update ComicVine database</option>
-      </select>
-    </label>
-    <div id="pathbox">
-      <label>Folder <span id="pathshown" class="mono"></span></label>
-      <div id="crumbs"></div>
-      <ul id="dirs"></ul>
-      <div id="comiccount" class="muted"></div>
-    </div>
-    <div id="opts"></div>
-    <label class="check" id="applybox"><input type="checkbox" id="apply"> Apply changes <span class="muted">(unchecked = dry run, nothing is written)</span></label>
-    <div id="warn" class="warn" hidden></div>
-    <button id="start" class="primary">Start</button>
-    <div id="startmsg" class="muted"></div>
-  </section>
 
-  <section class="card" id="job">
-    <h2>Job <span id="jobstatus" class="badge"></span></h2>
-    <div id="jobmeta" class="muted"></div>
-    <pre id="log"></pre>
-    <button id="cancel" hidden>Cancel job</button>
-  </section>
+<div class="layout">
+  <nav id="tasks" class="rail" aria-label="Tasks"></nav>
 
-  <section class="card wide" id="results" hidden>
-    <h2>Results</h2>
-    <div id="chips"></div>
-    <table><thead id="thead"></thead><tbody id="rows"></tbody></table>
-    <div id="more" class="muted"></div>
-  </section>
+  <main>
+    <section class="panel" id="run" aria-labelledby="run-title">
+      <h2 id="run-title">Choose what to run</h2>
+      <p id="taskdesc" class="lede"></p>
 
-  <section class="card wide" id="resolve" hidden>
-    <h2>Resolve a file</h2>
-    <div class="mono" id="rfile"></div>
-    <div class="row">
-      <label>Source
-        <select id="rsource"><option value="comicvine">ComicVine (local database)</option><option value="metron">Metron (needs token)</option></select>
-      </label>
-      <label>Series <input id="rseries"></label>
-      <label>Year <input id="ryear" size="5"></label>
-      <button id="rsearch">Search ComicVine</button>
-    </div>
-    <div id="rcands"></div>
-    <div class="row">
-      <label>Issue number <input id="rnumber" size="6" placeholder="blank = one-shot"></label>
-      <button id="rpreview">Preview</button>
-      <button id="rapply" class="primary" disabled>Apply to this file</button>
-      <button id="rclose">Close</button>
-    </div>
-    <pre id="rout"></pre>
-  </section>
+      <div id="pathbox" class="pathbox">
+        <div class="pathhead"><span class="muted">Folder</span> <span id="crumbs" class="crumbs"></span></div>
+        <ul id="dirs" class="dirs" aria-label="Subfolders"></ul>
+        <div id="comiccount" class="muted small"></div>
+      </div>
 
-  <section class="card wide">
-    <h2>Recent jobs</h2>
-    <ul id="history"></ul>
-  </section>
-</main>
+      <div id="opts" class="opts"></div>
+
+      <div class="actionbar">
+        <label class="switch" id="applybox">
+          <input type="checkbox" id="apply" role="switch">
+          <span class="track" aria-hidden="true"></span>
+          <span class="switchtext"><b id="applylabel">Apply changes</b><span id="applyhint" class="muted small"></span></span>
+        </label>
+        <button id="start" class="go" type="button">Start</button>
+      </div>
+      <div id="warn" class="notice" hidden></div>
+      <div id="startmsg" class="errtext" role="alert"></div>
+    </section>
+
+    <section class="panel job" id="job" data-state="idle" aria-labelledby="job-title">
+      <div class="jobhead">
+        <h2 id="job-title">Job</h2>
+        <span id="jobstatus" class="chip" hidden></span>
+        <button id="cancel" type="button" class="ghost" hidden>Cancel job</button>
+      </div>
+      <div class="ink" aria-hidden="true"></div>
+      <dl id="jobmeta" class="meta"></dl>
+      <div id="log" class="log" role="log" aria-live="off" tabindex="0"><div class="empty">Nothing running. Start a task and its log appears here.</div></div>
+    </section>
+
+    <section class="panel" id="results" hidden aria-labelledby="res-title">
+      <h2 id="res-title">Results</h2>
+      <div id="chips" class="tiles"></div>
+      <div class="tablewrap">
+        <table><thead id="thead"></thead><tbody id="rows"></tbody></table>
+      </div>
+      <div id="more" class="muted small"></div>
+    </section>
+
+    <section class="panel" id="resolve" hidden aria-labelledby="res2-title">
+      <h2 id="res2-title">Resolve one file</h2>
+      <div class="target" id="rfile"></div>
+      <div class="form">
+        <label>Source
+          <select id="rsource"><option value="comicvine">ComicVine (local database)</option><option value="metron">Metron</option></select>
+        </label>
+        <label>Series <input id="rseries" autocomplete="off"></label>
+        <label>Year <input id="ryear" size="5" inputmode="numeric" autocomplete="off"></label>
+        <button id="rsearch" type="button" class="ghost">Search</button>
+      </div>
+      <div id="rcands" class="cands"></div>
+      <div class="form">
+        <label>Issue number <input id="rnumber" size="8" placeholder="blank for a one-shot" autocomplete="off"></label>
+        <button id="rpreview" type="button" class="ghost">Preview</button>
+        <button id="rapply" type="button" class="go" disabled>Apply to this file</button>
+        <button id="rclose" type="button" class="ghost">Close</button>
+      </div>
+      <pre id="rout" class="out"></pre>
+    </section>
+
+    <section class="panel" aria-labelledby="hist-title">
+      <h2 id="hist-title">Recent jobs</h2>
+      <ul id="history" class="history"></ul>
+    </section>
+  </main>
+</div>
 <script src="/app.js"></script>
 </body>
 </html>

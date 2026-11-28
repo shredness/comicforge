@@ -82,6 +82,7 @@ def test_static_page_and_security_headers(srv_ctx):
         assert b"comicforge" in r.read()
         assert "script-src 'self'" in r.headers["Content-Security-Policy"]
         assert r.headers["X-Frame-Options"] == "DENY"
+    assert call(srv_ctx, "GET", "/icon.svg")[0] == 200
     assert call(srv_ctx, "GET", "/../etc/passwd")[0] == 404
     assert call(srv_ctx, "GET", "/web.py")[0] == 404
 

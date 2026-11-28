@@ -20,7 +20,7 @@ from . import __version__, config, cvdb, jobs, metron, parse, tagging
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-         ".css": "text/css; charset=utf-8"}
+         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml"}
 CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 MAX_BODY = 64 * 1024
 
@@ -136,7 +136,7 @@ def make_handler(manager, password, library):
 
         def _static(self, path):
             name = {"/": "index.html"}.get(path, path.lstrip("/"))
-            if name not in ("index.html", "app.js", "style.css"):
+            if name not in ("index.html", "app.js", "style.css", "icon.svg"):
                 return self._send(404, b"not found", "text/plain")
             with open(os.path.join(STATIC, name), "rb") as f:
                 self._send(200, f.read(), TYPES[os.path.splitext(name)[1]])

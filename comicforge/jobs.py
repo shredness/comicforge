@@ -144,7 +144,8 @@ class Manager:
             raise BadRequest(f"unknown job kind {kind!r}")
         params = dict(params or {})
         if kind != "sync-comicvine":
-            params["path"] = self.relative(self.resolve(params.get("path", "")))
+            rel = self.relative(self.resolve(params.get("path", "")))
+            params["path"] = "" if rel == "." else rel
         with self._lock:
             if self._active is not None:
                 raise Busy(f"job {self._active.id} ({self._active.kind}) is still running")
