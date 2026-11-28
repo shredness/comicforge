@@ -330,3 +330,23 @@ def test_dump_url_accepts_bare_host_and_rejects_other_schemes(monkeypatch):
     with pytest.raises(config.ConfigError):
         config.dump_url()
     assert "invalid" in config.describe()["comicvine_dump_url"]
+
+
+def test_parse_cv_id_forms():
+    assert cvdb.parse_cv_id("4000-100") == ("issue", 100)
+    assert cvdb.parse_cv_id("https://comicvine.gamespot.com/binary-1/4000-100/") == ("issue", 100)
+    assert cvdb.parse_cv_id("https://comicvine.gamespot.com/binary/4050-10/") == ("volume", 10)
+    assert cvdb.parse_cv_id("100") is None and cvdb.parse_cv_id("") is None
+
+
+def test_match_by_issue_id_and_cli(db, tmp_path, capsys):
+    res = cvdb.match_issue_id(100)
+    assert res["status"] == "matched" and res["fields"]["Series"] == "Binary" and res["fields"]["Number"] == "1"
+    assert cvdb.match_issue_id(999999)["status"] == "no-issue"
+    cbz = str(tmp_path / "x.cbz")
+    make_cbz(cbz)
+    assert cli.main(["tag-cv", cbz, "--cv-id", "https://comicvine.gamespot.com/x/4000-101/", "--run"]) == 0
+    assert comicinfo.read_comicinfo(cbz)["Number"] == "2"
+    assert cli.main(["tag-cv", cbz, "--cv-id", "4050-10", "--number", "1", "--run"]) == 0
+    assert comicinfo.read_comicinfo(cbz)["Number"] == "1"
+    assert cli.main(["lookup", "--number", "1"]) == 1

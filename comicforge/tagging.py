@@ -143,11 +143,14 @@ def tag_tree(root, run=False, retag=False, scratch=None, limit=None,
     return rows, counts, failed
 
 
-def apply_volume(path, volume_id, number=None, run=False, scratch=None, conn=None, source="comicvine"):
-    """Tag one .cbz from a chosen ComicVine volume or Metron series (manual resolve)."""
+def apply_volume(path, volume_id, number=None, run=False, scratch=None, conn=None, source="comicvine",
+                 issue_id=None):
+    """Tag one .cbz from a chosen ComicVine volume/issue or Metron series (manual resolve)."""
     if not path.lower().endswith(".cbz"):
         raise ValueError("only .cbz files can be tagged; convert it first")
-    if source == "metron":
+    if issue_id is not None and source == "comicvine":
+        res = cvdb.match_issue_id(issue_id, conn=conn)
+    elif source == "metron":
         res = metron.match(metron.Client(), "", number, series_id=volume_id)
     elif source == "comicvine":
         res = cvdb.match("", number, volume_id=volume_id, conn=conn)

@@ -262,7 +262,7 @@ async function loadRows() {
 function openResolve(r) {
   state.pick = null; $("resolve").hidden = false; $("rfile").textContent = "/" + r.path; $("rfile").dataset.path = r.path;
   $("rseries").value = r.series || ""; $("ryear").value = r.year || ""; $("rnumber").value = r.number || "";
-  $("rcands").replaceChildren(); $("rout").textContent = ""; $("rapply").disabled = true;
+  $("rcands").replaceChildren(); $("rout").textContent = ""; $("rapply").disabled = true; $("rcvid").value = "";
   $("resolve").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 async function rsearch() {
@@ -278,11 +278,13 @@ async function rsearch() {
   } catch (e) { $("rout").textContent = e.message; }
 }
 async function rcall(kind) {
-  if (!state.pick) { $("rout").textContent = "Choose a series first."; return; }
+  const cvid = $("rcvid").value.trim();
+  if (!cvid && !state.pick) { $("rout").textContent = "Enter a ComicVine ID, or search and choose a series."; return; }
   const body = { path: $("rfile").dataset.path, volume_id: state.pick, number: $("rnumber").value, source: $("rsource").value };
+  if (cvid) body.cv_id = cvid;
   try {
     const d = await api("POST", "/api/" + kind, body);
-    if (d.status !== "matched") { $("rout").textContent = "No match (" + d.status + "). Check the issue number."; $("rapply").disabled = true; return; }
+    if (d.status !== "matched") { $("rout").textContent = "No match (" + d.status + "). " + (d.detail || "Check the issue number."); $("rapply").disabled = true; return; }
     const f = d.fields, keys = ["Series", "Number", "Title", "Publisher", "Year", "Writer", "Notes"];
     $("rout").textContent = (d.wrote ? "Written to the file.\n" : "Preview. Nothing written yet.\n") + keys.filter((k) => f[k] !== undefined).map((k) => k + ": " + f[k]).join("\n");
     $("rapply").disabled = !!d.wrote;
@@ -311,6 +313,7 @@ $("cancel").addEventListener("click", async () => { await api("POST", "/api/jobs
 $("rsearch").addEventListener("click", rsearch);
 $("rsource").addEventListener("change", () => { state.pick = null; $("rcands").replaceChildren(); $("rapply").disabled = true; });
 $("rpreview").addEventListener("click", () => rcall("preview"));
+$("rcvid").addEventListener("input", () => { $("rapply").disabled = true; $("rout").textContent = ""; });
 $("rapply").addEventListener("click", () => rcall("apply"));
 $("rclose").addEventListener("click", () => { $("resolve").hidden = true; });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("resolve").hidden) $("resolve").hidden = true; });

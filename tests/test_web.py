@@ -212,3 +212,14 @@ def test_serve_explains_unwritable_state_dir(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as e:
         web.serve(library=str(tmp_path), port=0)
     assert "state folder" in str(e.value) and "chown" in str(e.value)
+
+
+def test_resolve_with_known_comicvine_id(srv_ctx):
+    f = "_Image/Mystery Thing 001.cbz"
+    code, p = jcall(srv_ctx, "POST", "/api/preview", {"path": f, "cv_id": "https://comicvine.gamespot.com/x/4000-101/"})
+    assert p["status"] == "matched" and p["fields"]["Number"] == "2" and not p["wrote"]
+    code, a = jcall(srv_ctx, "POST", "/api/apply", {"path": f, "cv_id": "4050-10", "number": "1"})
+    assert a["wrote"] and comicinfo.read_comicinfo(str(srv_ctx["lib"] / f))["Number"] == "1"
+    assert jcall(srv_ctx, "POST", "/api/apply", {"path": f, "cv_id": "12345"})[0] == 400
+    code, m = jcall(srv_ctx, "POST", "/api/preview", {"path": f, "cv_id": "4000-999999"})
+    assert m["status"] == "no-issue" and "not in the local database" in m["detail"]

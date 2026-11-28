@@ -428,6 +428,36 @@ def match(series, number, year=None, volume_id=None, conn=None, start_year=None)
             conn.close()
 
 
+_ID_RE = re.compile(r"(?:^|[^0-9])(4000|4050)-(\d+)")
+
+
+def parse_cv_id(text):
+    """('issue'|'volume', id) from '4000-123', '4050-456', a ComicVine URL or a cvinfo line.
+
+    A bare number is refused: it could be either kind, and guessing would tag the wrong book.
+    """
+    m = _ID_RE.search(str(text or ""))
+    if not m:
+        return None
+    return ("issue" if m.group(1) == "4000" else "volume", int(m.group(2)))
+
+
+def match_issue_id(issue_id, conn=None):
+    """Exact lookup by ComicVine issue id (4000-N)."""
+    own = conn is None
+    conn = conn or connect()
+    try:
+        row = conn.execute(_ISSUE_SELECT + " WHERE i.id = ?", (int(issue_id),)).fetchone()
+        if not row:
+            return {"status": "no-issue", "candidates": [], "detail": f"issue 4000-{issue_id} is not in the local database"}
+        vol = conn.execute(_VOL_SELECT + " WHERE v.id = ?", (row["volume_id"],)).fetchone()
+        return {"status": "matched", "volume": dict(vol) if vol else {"id": row["volume_id"]},
+                "issue": dict(row), "fields": to_comicinfo(dict(row))}
+    finally:
+        if own:
+            conn.close()
+
+
 # --------------------------------------------------------------------------
 # ComicInfo mapping
 # --------------------------------------------------------------------------

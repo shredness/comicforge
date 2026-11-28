@@ -67,6 +67,8 @@ comicforge info FILE.cbz                       # print a file's ComicInfo as JSO
 comicforge tag FILE.cbz --set Series=Binary --set Number=1 [--fill-blank] [--run]
 comicforge lookup --series Binary --number 1 --year 2025
 comicforge tag-cv FILE.cbz --series Binary --number 1 [--year Y] [--volume-id N] [--run]
+comicforge tag-cv FILE.cbz --cv-id 4000-123456 [--run]           # known issue id or URL: exact
+comicforge tag-cv FILE.cbz --cv-id 4050-12345 --number 3 [--run] # known volume id or URL
 comicforge metron-lookup --series-id 1234 --number 5      # or --series NAME --year Y
 comicforge tag-metron FILE.cbz --series-id 1234 --number 5 [--run]
 comicforge serve [--port 26642] [--library DIR]
@@ -93,6 +95,13 @@ Rules worth knowing:
 - Files with no issue number match only single-issue volumes (one-shots, graphic novels). A `v01`-style trade name is not guessed and lands in the report.
 - Folders starting with `_` are containers, never series names, and are never skipped. Only dot-hidden names are skipped.
 - `Volume` in the tag is the series start year, matching CLU, so files tagged by either tool agree.
+
+### When you already know the ComicVine ID
+
+- **One file:** in the web page, press **Resolve** on its row and paste the ID or URL into "Know the ComicVine ID?". An issue ID (`4000-…`) tags exactly that issue; a volume ID (`4050-…`) uses the issue number box. From the CLI, `tag-cv FILE --cv-id …`.
+- **A whole series:** put a `cvinfo` file in the series folder containing the volume URL (for example `https://comicvine.gamespot.com/binary/4050-12345/`). `tag-library` then pins every file below it to that volume.
+
+A bare number is refused, because it could be either kind. IDs are looked up in the local database, so it needs to be reasonably current.
 
 ## Metron
 

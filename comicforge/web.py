@@ -240,18 +240,30 @@ def make_handler(manager, password, library):
             if write and manager.active():
                 raise ApiError(409, "a job is running; wait for it to finish")
             full = manager.resolve(body.get("path", ""))
-            vid = body.get("volume_id")
-            if not str(vid).isdigit():
+            vid, iid = body.get("volume_id"), None
+            source = body.get("source") or "comicvine"
+            if body.get("cv_id"):
+                parsed = cvdb.parse_cv_id(body["cv_id"])
+                if not parsed:
+                    raise ApiError(400, "enter a ComicVine id like 4000-123456 (issue) or 4050-12345 (volume), or paste its URL")
+                kind, num = parsed
+                source = "comicvine"
+                if kind == "issue":
+                    iid, vid = num, 0
+                else:
+                    vid = num
+            if iid is None and not str(vid).isdigit():
                 raise ApiError(400, "volume_id is required")
             number = str(body.get("number") or "").strip() or None
             try:
                 res = tagging.apply_volume(full, int(vid), number, run=write, scratch=manager.scratch,
-                                           source=body.get("source") or "comicvine")
+                                           source=source, issue_id=iid)
             except ValueError as e:
                 raise ApiError(400, str(e)) from None
             except metron.MetronError as e:
                 raise ApiError(409, config.redact(e)) from None
-            out = {"status": res["status"], "wrote": bool(write and res["status"] == "matched")}
+            out = {"status": res["status"], "wrote": bool(write and res["status"] == "matched"),
+                   "detail": res.get("detail", "")}
             if res["status"] == "matched":
                 out["fields"] = res["fields"]
             return out

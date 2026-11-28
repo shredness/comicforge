@@ -76,8 +76,18 @@ def _print_candidates(cands):
 
 
 def _lookup(a):
-    res = cvdb.match(a.series, a.number, year=a.year, volume_id=a.volume_id)
-    return res
+    cv = getattr(a, "cv_id", None)
+    if cv:
+        parsed = cvdb.parse_cv_id(cv)
+        if not parsed:
+            raise cvdb.SyncError("--cv-id must look like 4000-123456, 4050-12345 or a ComicVine URL")
+        kind, num = parsed
+        if kind == "issue":
+            return cvdb.match_issue_id(num)
+        a.volume_id = num
+    if not a.series and not a.volume_id:
+        raise cvdb.SyncError("give --series, --volume-id or --cv-id")
+    return cvdb.match(a.series or "", a.number, year=a.year, volume_id=a.volume_id)
 
 
 def _cmd_lookup(a):
@@ -250,8 +260,9 @@ def main(argv=None):
     s.set_defaults(fn=_cmd_status)
 
     def _match_args(sp):
-        sp.add_argument("--series", required=True)
-        sp.add_argument("--number", required=True)
+        sp.add_argument("--series", help="series name (not needed with --volume-id or --cv-id)")
+        sp.add_argument("--number", help="issue number; omit for a one-shot or with an issue id")
+        sp.add_argument("--cv-id", help="ComicVine id or URL: 4000-N (issue, exact) or 4050-N (volume)")
         sp.add_argument("--year", type=int, help="issue cover year; helps pick the right volume")
         sp.add_argument("--volume-id", type=int, help="ComicVine volume id, to resolve an ambiguous series")
 
