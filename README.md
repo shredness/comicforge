@@ -103,7 +103,7 @@ Rules worth knowing:
 
 ### When nothing matches
 
-In **Fix one file**, press **Edit by hand**. The form shows the core ComicInfo fields, filled from the file's existing metadata, or from its name when it has none. **Preview** shows exactly what will be stored; **Save to this file** writes it. Only changed fields are sent, emptying a field removes it, and everything else in the file is kept. **Check comics** rows also have **Edit** / **Tag** buttons, so any `.cbz` can be fixed this way. From the CLI: `comicforge tag FILE --set Series=X --set Number=1 --clear Writer --run`.
+In **Fix one file**, press **Edit by hand**. The form shows the core ComicInfo fields, filled from the file's existing metadata, or from its name when it has none. **Preview** shows exactly what will be stored; **Save to this file** writes it. Only changed fields are sent, emptying a field removes it, and everything else in the file is kept. On a wide screen the fix panel opens to the right of the results. Each file you tag or save is marked **resolved**, drops out of the list (the resolved tile still shows it, and this survives a reload), and the next file that needs fixing opens; **Skip** moves on without changes. **Check comics** rows also have **Edit** / **Tag** buttons, so any `.cbz` can be fixed this way. From the CLI: `comicforge tag FILE --set Series=X --set Number=1 --clear Writer --run`.
 
 A bare number is refused, because it could be either kind. IDs are looked up in the local database, so it needs to be reasonably current.
 

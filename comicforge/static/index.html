@@ -53,6 +53,7 @@
       <div id="log" class="log" role="log" aria-live="off" tabindex="0"><div class="empty">Nothing running. Start a task and its log appears here.</div></div>
     </section>
 
+    <div id="bench" class="bench">
     <section class="panel" id="results" hidden aria-labelledby="res-title">
       <h2 id="res-title">Results</h2>
       <div id="chips" class="tiles"></div>
@@ -63,7 +64,8 @@
     </section>
 
     <section class="panel" id="resolve" hidden aria-labelledby="res2-title">
-      <h2 id="res2-title">Fix one file</h2>
+      <div class="fixhead"><h2 id="res2-title">Fix one file</h2><span id="rpos" class="muted small"></span></div>
+      <div id="rdone" class="done" role="status"></div>
       <div class="target" id="rfile"></div>
       <div class="form knownid">
         <label>Know the ComicVine ID? <input id="rcvid" size="34" autocomplete="off" placeholder="4000-123456, 4050-12345 or a comicvine.gamespot.com URL"></label>
@@ -82,6 +84,7 @@
         <label>Issue number <input id="rnumber" size="8" placeholder="blank for a one-shot" autocomplete="off"></label>
         <button id="rpreview" type="button" class="ghost">Preview</button>
         <button id="rapply" type="button" class="go" disabled>Apply to this file</button>
+        <button id="rskip" type="button" class="ghost">Skip</button>
         <button id="rclose" type="button" class="ghost">Close</button>
       </div>
       <pre id="rout" class="out"></pre>
@@ -100,6 +103,7 @@
         <pre id="mout" class="out"></pre>
       </div>
     </section>
+    </div>
 
     <section class="panel" aria-labelledby="hist-title">
       <h2 id="hist-title">Recent jobs</h2>

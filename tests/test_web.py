@@ -249,3 +249,27 @@ def test_manual_edit_validation(srv_ctx):
         assert code == 400 and msg in r["error"], fields
     assert jcall(srv_ctx, "POST", "/api/edit", {"path": "../x.cbz", "fields": {"Series": "x"}})[0] == 400
     assert jcall(srv_ctx, "GET", "/api/comicinfo?path=..%2Fx.cbz")[0] == 400
+
+
+def test_fixed_rows_are_marked_resolved_and_hidden(srv_ctx):
+    code, j = jcall(srv_ctx, "POST", "/api/jobs", {"kind": "tag-library", "params": {"path": "_Image"}})
+    jid = wait(srv_ctx, j["id"])["id"]
+    f = "_Image/Mystery Thing 001.cbz"
+    code, a = jcall(srv_ctx, "POST", "/api/apply", {"path": f, "cv_id": "4000-100", "job_id": jid})
+    assert a["wrote"] and a["marked"]
+    code, r = jcall(srv_ctx, "GET", f"/api/jobs/{jid}/rows?hide=resolved")
+    assert f not in {x["path"] for x in r["rows"]} and r["counts"]["resolved"] == 1
+    code, r = jcall(srv_ctx, "GET", f"/api/jobs/{jid}/rows?status=resolved")
+    assert r["rows"][0]["was"] == "no-volume" and "Binary" in r["rows"][0]["detail"]
+    again = jobs.Manager(str(srv_ctx["lib"]), state_dir=str(srv_ctx["mgr"].dir).rsplit("/jobs", 1)[0])
+    assert any(x["status"] == "resolved" for x in again.get(jid).rows)
+
+
+def test_check_comics_paths_are_library_relative(srv_ctx):
+    code, j = jcall(srv_ctx, "POST", "/api/jobs", {"kind": "parse", "params": {"path": "_Image"}})
+    j = wait(srv_ctx, j["id"])
+    code, r = jcall(srv_ctx, "GET", f"/api/jobs/{j['id']}/rows")
+    assert all(x["path"].startswith("_Image/") for x in r["rows"])
+    code, e = jcall(srv_ctx, "POST", "/api/edit", {"path": r["rows"][0]["path"], "fields": {"Series": "X"},
+                                                   "run": True, "job_id": j["id"]})
+    assert e["marked"]

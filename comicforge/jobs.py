@@ -186,8 +186,32 @@ class Manager:
                            say=lambda m, **k: job.log(m))
         job.summary = {"result": result}
 
+    def _rebase(self, job, rows):
+        """Make row paths relative to the library root (scans report them relative to their folder)."""
+        base = self._target(job)
+        base = base if os.path.isdir(base) else os.path.dirname(base)
+        prefix = os.path.relpath(base, self.root)
+        if prefix != ".":
+            for r in rows:
+                r["path"] = os.path.normpath(os.path.join(prefix, r["path"]))
+        return rows
+
+    def mark_resolved(self, job_id, path, how):
+        """Record that one row of a finished job was fixed by hand, and persist it."""
+        j = self._jobs.get(job_id or "")
+        if not j or j.status in ("queued", "running"):
+            return False
+        for r in j.rows:
+            if r.get("path") == path:
+                r["was"] = r.get("was") or r["status"]
+                r["status"], r["detail"] = "resolved", how
+                with self._lock:
+                    self._save(j)
+                return True
+        return False
+
     def _do_parse(self, job):
-        job.rows = parse.scan(self._target(job), cancelled=job.cancelled)
+        job.rows = self._rebase(job, parse.scan(self._target(job), cancelled=job.cancelled))
         job.summary = _counts(job.rows)
         job.log(f"parsed {len(job.rows)} files")
 
@@ -223,11 +247,7 @@ class Manager:
                 metron_client=client)
         finally:
             conn.close()
-        base = self._target(job)
-        base = base if os.path.isdir(base) else os.path.dirname(base)
-        prefix = os.path.relpath(base, self.root)
-        for r in rows:       # report paths relative to the library root, not the job's folder
-            r["path"] = os.path.normpath(os.path.join(prefix, r["path"])) if prefix != "." else r["path"]
+        job.rows = self._rebase(job, rows)
         job.rows, job.summary = rows, dict(counts, had_failures=failed)
 
 

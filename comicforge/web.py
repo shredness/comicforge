@@ -197,6 +197,9 @@ def make_handler(manager, password, library):
             counts = jobs._counts(rows)
             if q.get("status"):
                 rows = [r for r in rows if r["status"] == q["status"]]
+            elif q.get("hide"):
+                hide = set(q["hide"].split(","))
+                rows = [r for r in rows if r["status"] not in hide]
             offset = int(q["offset"]) if q.get("offset", "").isdigit() else 0
             limit = min(int(q["limit"]), 2000) if q.get("limit", "").isdigit() else 500
             return {"total": len(rows), "counts": counts, "rows": rows[offset:offset + limit]}
@@ -272,7 +275,10 @@ def make_handler(manager, password, library):
                 merged = comicinfo.write_comicinfo(full, to_set, overwrite=True, scratch_dir=manager.scratch, clear=to_clear)
             else:
                 merged = comicinfo.preview_comicinfo(full, to_set, to_clear)
-            return {"wrote": write, "fields": merged}
+            out = {"wrote": write, "fields": merged}
+            if write:
+                out["marked"] = manager.mark_resolved(body.get("job_id"), manager.relative(full), "edited by hand")
+            return out
 
         def _resolve(self, write, body):
             if write and manager.active():
@@ -302,6 +308,10 @@ def make_handler(manager, password, library):
                 raise ApiError(409, config.redact(e)) from None
             out = {"status": res["status"], "wrote": bool(write and res["status"] == "matched"),
                    "detail": res.get("detail", "")}
+            if out["wrote"]:
+                f = res["fields"]
+                how = f"tagged as {f.get('Series', '')} #{f.get('Number', '')}".strip() + f" ({source})"
+                out["marked"] = manager.mark_resolved(body.get("job_id"), manager.relative(full), how)
             if res["status"] == "matched":
                 out["fields"] = res["fields"]
             return out

@@ -1,7 +1,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const H = { "X-Requested-With": "comicforge", "Content-Type": "application/json" };
-const state = { kind: "parse", path: "", jobId: null, next: 0, filter: "", rowsFor: null, metron: false, cvInstalled: null, pick: null };
+const state = { rows: [], current: null, mode: null, kind: "parse", path: "", jobId: null, next: 0, filter: "", rowsFor: null, metron: false, cvInstalled: null, pick: null };
 
 // Every file name and path in this page is untrusted text: it is only ever set via textContent.
 function el(tag, attrs, ...kids) {
@@ -177,7 +177,7 @@ function tone(status) {
 let timer = null;
 function watch(id) {
   state.jobId = id; state.next = 0; state.filter = ""; state.rowsFor = null;
-  $("log").replaceChildren(); $("results").hidden = true;
+  $("log").replaceChildren(); $("results").hidden = true; closeResolve();
   clearTimeout(timer); poll();
 }
 function appendLog(lines) {
@@ -224,7 +224,7 @@ function pathCell(path) {
   return el("td", { class: "path" }, i >= 0 ? el("span", { class: "dir" }, path.slice(0, i + 1)) : null, el("span", { class: "file" }, path.slice(i + 1)));
 }
 async function loadRows() {
-  const q = state.filter ? "&status=" + encodeURIComponent(state.filter) : "";
+  const q = state.filter ? "&status=" + encodeURIComponent(state.filter) : "&hide=resolved";
   const d = await api("GET", "/api/jobs/" + state.jobId + "/rows?limit=500" + q);
   $("results").hidden = !Object.keys(d.counts).length;
   const tiles = $("chips"); tiles.replaceChildren();
@@ -243,9 +243,10 @@ async function loadRows() {
     : ["status", "path", "series", "number", "year", "detail"];
   cols = cols.filter((c) => c === "status" || c === "path" || d.rows.some((r) => r[c] !== undefined && r[c] !== ""));
   $("thead").replaceChildren(el("tr", {}, ...cols.map((c) => el("th", {}, ({ cv_series: "matched series", tagged_by: "tagged by", tagged_series: "tagged as", name: "name reads", series: check ? "name: series" : "series" })[c] || c)), tag || check ? el("th", {}, "") : null));
+  state.rows = d.rows;
   const body = $("rows"); body.replaceChildren();
   for (const r of d.rows) {
-    const tr = el("tr", {});
+    const tr = el("tr", { "data-path": r.path, class: r.path === state.current ? "current" : "" });
     for (const c of cols) {
       if (c === "status") tr.append(el("td", {}, el("span", { class: "st " + tone(r.status) }, r.status)));
       else if (c === "path") tr.append(pathCell(r.path));
@@ -257,16 +258,44 @@ async function loadRows() {
     else if (check) tr.append(el("td", {}, isCbz && r.status !== "unreadable" ? el("button", { class: "ghost", type: "button", onclick: () => openResolve(r, true) }, r.status === "tagged" ? "Edit" : "Tag") : null));
     body.append(tr);
   }
-  $("more").textContent = d.total > d.rows.length ? "Showing " + d.rows.length + " of " + d.total + ". Use the tiles above to filter." : "";
+  const done = d.counts.resolved || 0;
+  $("more").textContent = (d.total > d.rows.length ? "Showing " + d.rows.length + " of " + d.total + ". Use the tiles above to filter. " : "") +
+    (done && state.filter !== "resolved" ? done + (done === 1 ? " fixed file is" : " fixed files are") + " hidden; the resolved tile shows them." : "");
 }
 
 // ---- resolve --------------------------------------------------------------------------
+function fixable(r) {
+  if (!r.path.toLowerCase().endsWith(".cbz")) return false;
+  if ("volume_id" in r) return RESOLVABLE.has(r.status);
+  if ("tagged_by" in r) return r.status === "untagged";
+  return false;
+}
+function markCurrent() {
+  document.querySelectorAll("#rows tr").forEach((tr) => tr.classList.toggle("current", tr.dataset.path === state.current));
+  const cur = document.querySelector("#rows tr.current");
+  if (cur) cur.scrollIntoView({ block: "nearest" });
+  const left = state.rows.filter(fixable).length;
+  $("rpos").textContent = left ? left + " left to fix in this view" : "";
+}
+function closeResolve() { $("resolve").hidden = true; $("bench").classList.remove("open"); state.current = null; markCurrent(); }
+async function advance(message) {
+  const from = state.rows.findIndex((x) => x.path === state.current);
+  await loadRows();
+  const after = state.rows.slice(Math.max(from, 0)).concat(state.rows.slice(0, Math.max(from, 0)));
+  const next = after.find((x) => fixable(x) && x.path !== state.current);
+  if (!next) { closeResolve(); $("more").textContent = message + " Nothing left to fix in this view."; return; }
+  openResolve(next, state.mode === "manual");
+  $("rdone").textContent = message;
+}
 function openResolve(r, manual) {
+  state.current = r.path; state.mode = manual ? "manual" : "match";
+  $("bench").classList.add("open"); $("rdone").textContent = "";
   state.pick = null; $("resolve").hidden = false; $("rfile").textContent = "/" + r.path; $("rfile").dataset.path = r.path;
   $("rseries").value = r.series || ""; $("ryear").value = r.year || ""; $("rnumber").value = r.number || "";
   $("rcands").replaceChildren(); $("rout").textContent = ""; $("rapply").disabled = true; $("rcvid").value = "";
   closeManual(); if (manual) openManual();
-  $("resolve").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  markCurrent();
+  if (!window.matchMedia("(min-width: 1200px)").matches) $("resolve").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 async function rsearch() {
   try {
@@ -283,7 +312,7 @@ async function rsearch() {
 async function rcall(kind) {
   const cvid = $("rcvid").value.trim();
   if (!cvid && !state.pick) { $("rout").textContent = "Enter a ComicVine ID, or search and choose a series."; return; }
-  const body = { path: $("rfile").dataset.path, volume_id: state.pick, number: $("rnumber").value, source: $("rsource").value };
+  const body = { path: $("rfile").dataset.path, volume_id: state.pick, number: $("rnumber").value, source: $("rsource").value, job_id: state.jobId };
   if (cvid) body.cv_id = cvid;
   try {
     const d = await api("POST", "/api/" + kind, body);
@@ -291,6 +320,7 @@ async function rcall(kind) {
     const f = d.fields, keys = ["Series", "Number", "Title", "Publisher", "Year", "Writer", "Notes"];
     $("rout").textContent = (d.wrote ? "Written to the file.\n" : "Preview. Nothing written yet.\n") + keys.filter((k) => f[k] !== undefined).map((k) => k + ": " + f[k]).join("\n");
     $("rapply").disabled = !!d.wrote;
+    if (d.wrote) await advance("Tagged " + $("rfile").textContent.split("/").pop() + ".");
   } catch (e) { $("rout").textContent = e.message; }
 }
 
@@ -339,12 +369,12 @@ async function mcall(run) {
   if (!Object.keys(fields).length) { $("mout").textContent = "Nothing changed yet."; return; }
   if (run && !confirm("Write this metadata into " + $("rfile").textContent + "?")) return;
   try {
-    const d = await api("POST", "/api/edit", { path: $("rfile").dataset.path, fields, run });
+    const d = await api("POST", "/api/edit", { path: $("rfile").dataset.path, fields, run, job_id: state.jobId });
     const f = d.fields;
     $("mout").textContent = (d.wrote ? "Saved to the file.\n" : "Preview. Nothing written yet.\n") +
       Object.keys(f).filter((k) => k !== "PageCount").map((k) => k + ": " + f[k]).join("\n");
     $("msave").disabled = d.wrote;
-    if (d.wrote) mOriginal = f;
+    if (d.wrote) { mOriginal = f; await advance("Saved " + $("rfile").textContent.split("/").pop() + "."); }
   } catch (e) { $("mout").textContent = e.message; $("msave").disabled = true; }
 }
 
@@ -375,8 +405,13 @@ $("mpreview").addEventListener("click", () => mcall(false));
 $("msave").addEventListener("click", () => mcall(true));
 $("rcvid").addEventListener("input", () => { $("rapply").disabled = true; $("rout").textContent = ""; });
 $("rapply").addEventListener("click", () => rcall("apply"));
-$("rclose").addEventListener("click", () => { $("resolve").hidden = true; });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("resolve").hidden) $("resolve").hidden = true; });
+$("rclose").addEventListener("click", closeResolve);
+$("rskip").addEventListener("click", () => {
+  const i = state.rows.findIndex((x) => x.path === state.current);
+  const next = state.rows.slice(i + 1).concat(state.rows.slice(0, i)).find(fixable);
+  if (next) openResolve(next, state.mode === "manual"); else closeResolve();
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("resolve").hidden) closeResolve(); });
 buildNav(); selectTask("parse");
 browse("").catch((e) => { $("comiccount").textContent = e.message; });
 refreshStatus(); refreshHistory(); setInterval(refreshStatus, 6000); setInterval(() => { if (!state.jobId || $("job").dataset.state !== "running") refreshHistory(); }, 60000);
