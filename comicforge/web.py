@@ -176,6 +176,7 @@ def make_handler(manager, password, library):
         def _status(self):
             return {
                 "version": __version__,
+                "build": (os.environ.get("COMICFORGE_BUILD") or "dev")[:7],
                 "library": {"path": library, "exists": os.path.isdir(library),
                             "writable": os.access(library, os.W_OK)},
                 "comicvine": cvdb.status(),

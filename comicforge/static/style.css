@@ -23,6 +23,7 @@ h2 { margin: 0 0 .35rem; font-size: 1.05rem; font-weight: 650; letter-spacing: .
 .top > * { position: relative; }
 .brand { display: flex; align-items: center; gap: .65rem; }
 .word { font-size: 1.3rem; font-weight: 800; letter-spacing: -.02em; }
+.build { font-family: var(--mono); font-size: .72rem; color: var(--muted); align-self: flex-end; margin-bottom: .2rem; }
 .mark { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; width: 22px; height: 22px; }
 .mark i { border-radius: 50%; display: block; }
 .mark i:nth-child(1) { background: var(--cyan); } .mark i:nth-child(2) { background: var(--magenta); }

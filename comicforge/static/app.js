@@ -109,6 +109,7 @@ function human(n) { if (n == null) return "?"; const u = ["B", "KB", "MB", "GB"]
 async function refreshStatus() {
   try {
     const s = await api("GET", "/api/status"), p = $("pills"); p.replaceChildren();
+    $("build").textContent = "build " + s.build; $("build").title = "version " + s.version + ", build " + s.build;
     const cv = s.comicvine;
     if (cv.installed) p.append(pill("ComicVine " + human(cv.size) + (cv.last_update ? ", updated " + cv.last_update.slice(0, 10) : ""), "ok"));
     else {
@@ -319,6 +320,10 @@ async function loadIssues(c) {
   try { d = await api("GET", "/api/issues?source=" + $("rsource").value + "&volume_id=" + c.id); }
   catch (e) { box.replaceChildren(el("div", { class: "errtext" }, e.message)); return; }
   if (state.pick !== c.id) return;
+  if (!d.issues.length) {
+    box.replaceChildren(el("div", { class: "errtext" }, "The database has this series but none of its issues. Try Metron as the source, paste a ComicVine issue ID, or use Edit by hand."));
+    return;
+  }
   box.replaceChildren(el("div", { class: "muted small" }, d.issues.length + " issue" + (d.issues.length === 1 ? "" : "s") + " in " + c.name + ". Pick one:"));
   const list = el("div", { class: "issuelist" });
   const want = $("rnumber").value.trim().replace(/^0+(?=\d)/, "");

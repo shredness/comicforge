@@ -15,6 +15,8 @@ RUN pip install --no-cache-dir .
 
 # Scratch space for extraction/zip assembly. Mount a local disk here; it can be
 # many GB for large issues. HOME is writable so the extractors can drop state.
+ARG GIT_SHA=dev
+ENV COMICFORGE_BUILD=$GIT_SHA
 ENV COMICFORGE_LIBRARY=/data TMPDIR=/scratch HOME=/tmp PYTHONUNBUFFERED=1 COMICFORGE_STATE_DIR=/state
 RUN mkdir -p /scratch && chmod 1777 /scratch
 
