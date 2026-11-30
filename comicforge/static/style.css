@@ -128,6 +128,8 @@ button.go.danger { background: var(--magenta); border-color: var(--magenta); col
 .job[data-state="idle"] .ink, .job[data-state="idle"] .meta { display: none; }
 .job[data-state="idle"] .log { min-height: 0; padding: .8rem; }
 .log.quiet { min-height: 0; }
+.applyrow { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .9rem; margin: 0 0 .8rem; }
+.applyrow .errtext { width: 100%; margin: 0; } .applyrow .errtext:empty { display: none; }
 .log { min-height: 90px; max-height: 320px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: .6rem .8rem; font: .8rem/1.55 var(--mono); }
 .log .line { white-space: pre-wrap; word-break: break-all; } .log .line.bad { color: var(--magenta); } .log .line.good { color: var(--green); }
 .log .line.plan { color: var(--cyan); } .log .line.warn { color: var(--yellow); } .log .empty { color: var(--muted); font-family: var(--sans); font-size: .9rem; }

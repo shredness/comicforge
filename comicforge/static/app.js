@@ -1,7 +1,7 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const H = { "X-Requested-With": "comicforge", "Content-Type": "application/json" };
-const state = { returnTo: null, pickName: "", rows: [], current: null, mode: null, kind: "parse", path: "", jobId: null, next: 0, filter: "", rowsFor: null, metron: false, cvInstalled: null, pick: null };
+const state = { returnTo: null, pickName: "", rows: [], current: null, mode: null, kind: "parse", path: "", jobId: null, next: 0, filter: "", rowsFor: null, metron: false, cvInstalled: null, pick: null, preview: null };
 
 // Every file name and path in this page is untrusted text: it is only ever set via textContent.
 function el(tag, attrs, ...kids) {
@@ -155,9 +155,12 @@ async function refreshStatus() {
 }
 
 // ---- folder picker -------------------------------------------------------------
+const FOLDER_KEY = "comicforge.folder";
+function lastFolder() { try { return localStorage.getItem(FOLDER_KEY) || ""; } catch (e) { return ""; } }
 async function browse(path) {
   const d = await api("GET", "/api/browse?path=" + encodeURIComponent(path));
   state.path = d.path;
+  try { localStorage.setItem(FOLDER_KEY, d.path); } catch (e) { /* storage blocked: just not remembered */ }
   const c = $("crumbs"); c.replaceChildren(el("a", { onclick: () => browse("") }, "library"));
   let acc = "";
   for (const part of d.path.split("/").filter(Boolean)) {
@@ -208,6 +211,30 @@ $("dirfilter").addEventListener("keydown", (e) => {
   }
 });
 
+function confirmApply(kind, params) {
+  let what = { "convert": "convert and delete the original .cbr files", "fix-names": "rename files", "tag-library": "rewrite .cbz files", "bulk-edit": "rewrite .cbz files" }[kind];
+  if (!what) return true;
+  if (kind === "convert" && params.keep_original) what = "convert .cbr files, keeping the originals,";
+  const first = params.limit ? " (first " + params.limit + " files only)" : "";
+  return confirm("This will " + what + (kind === "bulk-edit" ? " directly in /" : " under /") + params.path + first + ". Continue?");
+}
+
+// A finished dry run that found something to change can be applied exactly as it was set up.
+function canApply(j) {
+  return j.status === "done" && TASKS[j.kind] && TASKS[j.kind].writes && j.kind !== "sync-comicvine" && !j.params.run
+    && Object.entries(j.summary || {}).some(([k, v]) => k.startsWith("would") && v > 0);
+}
+async function applyPreview() {
+  const j = state.preview;
+  if (!j) return;
+  const params = { ...j.params, run: true };
+  if (!confirmApply(j.kind, params)) return;
+  $("applymsg").textContent = ""; $("applyprev").disabled = true;
+  try { watch((await api("POST", "/api/jobs", { kind: j.kind, params })).id); }
+  catch (e) { $("applymsg").textContent = e.message; }
+  finally { $("applyprev").disabled = false; }
+}
+
 async function start() {
   const kind = state.kind, apply = $("apply").checked;
   const params = {};
@@ -219,10 +246,7 @@ async function start() {
     params.fields = Object.fromEntries([...document.querySelectorAll("[data-field]")].map((i) => [i.dataset.field, i.value]));
     params.pattern = $("pattern").value; params.number_map = $("numbermap").value;
   }
-  if (apply && kind !== "sync-comicvine") {
-    const what = { "convert": "convert and delete the original .cbr files", "fix-names": "rename files", "tag-library": "rewrite .cbz files", "bulk-edit": "rewrite .cbz files" }[kind];
-    if (what && !confirm("This will " + what + (kind === "bulk-edit" ? " directly in /" : " under /") + state.path + ". Continue?")) return;
-  }
+  if (apply && kind !== "sync-comicvine" && !confirmApply(kind, params)) return;
   $("startmsg").textContent = "";
   try { watch((await api("POST", "/api/jobs", { kind, params })).id); }
   catch (e) { $("startmsg").textContent = e.message; }
@@ -246,6 +270,7 @@ let timer = null;
 function watch(id) {
   state.jobId = id; state.next = 0; state.filter = ""; state.rowsFor = null;
   $("log").replaceChildren(); $("results").hidden = true; closeResolve();
+  state.preview = null; $("applyrow").hidden = true; $("applymsg").textContent = "";
   clearTimeout(timer); poll();
 }
 function appendLog(lines) {
@@ -281,6 +306,7 @@ async function poll() {
   if (j.summary && typeof j.summary.error === "string") m.append(metaRow("Error", j.summary.error, "apply"));
   if (j.summary && j.summary.result) m.append(metaRow("Result", typeof j.summary.result === "object" ? JSON.stringify(j.summary.result) : j.summary.result));
   $("cancel").hidden = j.status !== "running";
+  state.preview = canApply(j) ? j : null; $("applyrow").hidden = !state.preview;
   if (j.status === "running" || j.status === "queued") { timer = setTimeout(poll, 1000); }
   else {
     refreshHistory(); refreshStatus();
@@ -543,6 +569,11 @@ $("cancel").addEventListener("click", async () => { await api("POST", "/api/jobs
 $("rsearch").addEventListener("click", rsearch);
 $("rsource").addEventListener("change", () => { state.pick = null; $("rcands").replaceChildren(); $("rissues").hidden = true; $("pinrow").hidden = true; $("rapply").disabled = true; });
 $("rpreview").addEventListener("click", () => rcall("preview"));
+// Enter searches or previews; writing a file always takes a click.
+function onEnter(id, fn) { $(id).addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); fn(); } }); }
+onEnter("rseries", rsearch); onEnter("ryear", rsearch);
+onEnter("rcvid", () => rcall("preview")); onEnter("rnumber", () => rcall("preview"));
+$("applyprev").addEventListener("click", applyPreview);
 $("medit").addEventListener("click", () => ($("mform").hidden ? openManual() : closeManual()));
 $("mpreview").addEventListener("click", () => mcall(false));
 $("msave").addEventListener("click", () => mcall(true));
@@ -557,5 +588,7 @@ $("rskip").addEventListener("click", () => {
 });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("resolve").hidden) closeResolve(); });
 buildNav(); selectTask("parse");
-browse("").catch((e) => { $("comiccount").textContent = e.message; });
+// A remembered folder may since have been renamed or removed: fall back to the library root.
+const saved = lastFolder();
+browse(saved).catch((e) => { if (!saved) throw e; return browse(""); }).catch((e) => { $("comiccount").textContent = e.message; });
 refreshStatus(); refreshHistory(); setInterval(refreshStatus, 6000); setInterval(() => { if (!state.jobId || $("job").dataset.state !== "running") refreshHistory(); }, 60000);
