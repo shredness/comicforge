@@ -397,10 +397,23 @@ async function advance(message) {
   openResolve(next, state.mode === "manual");
   $("rdone").textContent = message;
 }
+// A new <img> for every file, so one file's cover is never left showing beside another's name.
+function showCover(path) {
+  const note = el("span", { class: "muted small" }, "Loading cover...");
+  const img = el("img", { alt: "First page of this file" });
+  const zoom = el("button", { type: "button", class: "coverbtn", "aria-pressed": "false", title: "Click to enlarge or shrink" }, img);
+  zoom.hidden = true;
+  zoom.addEventListener("click", () => zoom.setAttribute("aria-pressed", String(zoom.getAttribute("aria-pressed") !== "true")));
+  img.addEventListener("load", () => { zoom.hidden = false; note.remove(); });
+  img.addEventListener("error", () => { note.textContent = "No cover preview for this file."; });
+  img.src = "/api/cover?path=" + encodeURIComponent(path);
+  $("rcover").replaceChildren(note, zoom);
+}
 function openResolve(r, manual) {
   state.current = r.path; state.mode = manual ? "manual" : "match";
   $("bench").classList.add("open"); $("rdone").textContent = "";
   state.pick = null; $("resolve").hidden = false; $("rfile").textContent = "/" + r.path; $("rfile").dataset.path = r.path;
+  showCover(r.path);
   const volm = /\b(?:vol(?:ume)?\.?|v)\s*0*(\d{1,3})\b/i.exec(r.path.split("/").pop());
   $("rseries").value = r.series || ""; $("ryear").value = r.year || "";
   $("rnumber").value = r.number !== undefined && r.number !== "" ? r.number : (volm ? volm[1] : "");

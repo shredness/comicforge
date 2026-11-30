@@ -16,7 +16,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import __version__, comicinfo, config, cvdb, jobs, metron, parse, tagging
+from . import __version__, comicinfo, config, cover, cvdb, jobs, metron, parse, tagging
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -114,6 +114,8 @@ def make_handler(manager, password, library):
                     self._guard_write()
                 if method == "GET" and not path.startswith("/api/"):
                     return self._static(path)
+                if method == "GET" and path == "/api/cover":
+                    return self._send(200, *self._cover(q.get("path", "")))
                 result = self._route(method, path, q)
             except ApiError as e:
                 return self._json({"error": e.message}, e.status)
@@ -286,6 +288,16 @@ def make_handler(manager, password, library):
             if not full.lower().endswith(".cbz") or not os.path.isfile(full):
                 raise ApiError(400, "only .cbz files can be edited; convert it first")
             return full
+
+        def _cover(self, rel):
+            full = self._cbz(rel)
+            try:
+                found = cover.read_cover(full)
+            except Exception as e:  # noqa: BLE001 - broken archive is reported, not raised
+                raise ApiError(400, f"cannot read this file: {type(e).__name__}") from None
+            if not found:
+                raise ApiError(404, "no cover image in this file")
+            return found
 
         def _read_info(self, rel):
             full = self._cbz(rel)

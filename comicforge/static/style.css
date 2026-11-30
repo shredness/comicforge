@@ -163,6 +163,11 @@ tr.current td { background: #1d2a3d; } tr.current { outline: 1px solid var(--cya
 .done { color: var(--green); font-size: .88rem; min-height: 0; } .done:empty { display: none; }
 
 /* ---- resolve ---- */
+.cover { display: flex; justify-content: center; margin: 0 0 .9rem; }
+button.coverbtn { display: block; padding: 0; line-height: 0; background: var(--bg); overflow: hidden; cursor: zoom-in; max-width: 100%; }
+.coverbtn img { display: block; max-width: 100%; max-height: 320px; }
+button.coverbtn[aria-pressed="true"] { cursor: zoom-out; width: 100%; }
+.coverbtn[aria-pressed="true"] img { width: 100%; max-height: none; }
 .target { font-family: var(--mono); font-size: .85rem; padding: .5rem .7rem; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; margin: .4rem 0 .9rem; word-break: break-all; }
 .form { display: flex; flex-wrap: wrap; gap: .7rem; align-items: end; margin: .6rem 0; }
 .form label { display: grid; gap: .25rem; font-size: .84rem; color: var(--muted); } .form label input, .form label select { color: var(--text); }
