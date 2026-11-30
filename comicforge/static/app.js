@@ -149,11 +149,40 @@ async function browse(path) {
   }
   const ul = $("dirs"); ul.replaceChildren();
   if (d.parent !== null) ul.append(el("li", { class: "up", onclick: () => browse(d.parent) }, "..  up one level"));
-  for (const name of d.dirs) ul.append(el("li", { onclick: () => browse((d.path ? d.path + "/" : "") + name) }, name));
+  for (const name of d.dirs) ul.append(el("li", { class: "sub", onclick: () => browse((d.path ? d.path + "/" : "") + name) }, name));
   if (!d.dirs.length && d.parent === null) ul.append(el("li", { class: "up" }, "No folders here"));
+  const f = $("dirfilter"); f.value = ""; f.disabled = !d.dirs.length;
+  f.placeholder = d.dirs.length ? "Filter " + d.dirs.length + " folder" + (d.dirs.length === 1 ? "" : "s") : "No subfolders";
+  ul.scrollTop = 0;
   const here = d.comics ? d.comics + " comic file" + (d.comics === 1 ? "" : "s") + " directly here, " : "";
   $("comiccount").replaceChildren(el("b", {}, "Runs on /" + d.path), el("span", {}, " " + (here ? "(" + here + "plus every subfolder)" : "and every subfolder")));
 }
+
+// Narrows the list only; the task still runs on the current folder. Every typed word must appear in the name.
+function filterDirs() {
+  const words = $("dirfilter").value.toLowerCase().split(/\s+/).filter(Boolean), ul = $("dirs");
+  let shown = 0;
+  for (const li of ul.querySelectorAll("li.sub")) {
+    const name = li.textContent.toLowerCase();
+    li.hidden = !words.every((w) => name.includes(w));
+    if (!li.hidden) shown += 1;
+  }
+  const none = ul.querySelector("li.nomatch");
+  if (none) none.remove();
+  if (words.length && !shown) ul.append(el("li", { class: "up nomatch" }, "No folders match"));
+  ul.scrollTop = 0;
+}
+$("dirfilter").addEventListener("input", filterDirs);
+$("dirfilter").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    const first = e.target.value.trim() && $("dirs").querySelector("li.sub:not([hidden])");
+    if (first) first.click();
+  } else if (e.key === "Escape" && e.target.value) {
+    e.preventDefault(); e.stopPropagation();
+    e.target.value = ""; filterDirs();
+  }
+});
 
 async function start() {
   const kind = state.kind, apply = $("apply").checked;

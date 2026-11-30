@@ -75,6 +75,9 @@ main { display: grid; gap: 1.1rem; min-width: 0; }
 .dirs li { padding: .38rem .8rem; cursor: pointer; border-bottom: 1px solid var(--line-soft); font-family: var(--mono); font-size: .84rem; }
 .dirs li:last-child { border-bottom: 0; } .dirs li:hover { background: var(--raised); color: var(--cyan); }
 .dirs li.up { color: var(--muted); }
+.dirs li[hidden] { display: none; }
+.pathhead .dirfilter { margin-left: auto; align-self: center; width: min(18rem, 100%); font-size: .84rem; }
+.dirfilter:disabled { opacity: .5; }
 #comiccount b { color: var(--text); font-family: var(--mono); font-weight: 500; font-size: .82rem; }
 
 /* ---- options + action bar ---- */
