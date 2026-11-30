@@ -301,3 +301,22 @@ def test_pin_folder_tags_siblings_and_resolves_them(srv_ctx):
     assert code == 409 and "already pinned" in e["error"]
     code, e = jcall(srv_ctx, "POST", "/api/pin", {"path": "_Image/Mystery Thing 001.cbz", "volume_id": 10})
     assert code == 409 and "container" in e["error"]
+
+
+def write_zip(path, name, data):
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr(name, data)
+
+
+def test_cover_endpoint(srv_ctx):
+    lib = srv_ctx["lib"]
+    jpg = b"\xff\xd8\xff\xe0page"
+    write_zip(lib / "_Image" / "Cover 001.cbz", "1.jpg", jpg)
+    (lib / "_Image" / "Broken.cbz").write_bytes(b"not a zip")
+    write_zip(srv_ctx["tmp"] / "outside" / "x.cbz", "1.jpg", jpg)
+    url = "/api/cover?path=_Image/"
+    assert call(srv_ctx, "GET", url + "Cover%20001.cbz") == (200, jpg)
+    assert call(srv_ctx, "GET", url + "Cover%20001.cbz", pw=None)[0] == 401
+    assert call(srv_ctx, "GET", url + "Broken.cbz")[0] == 400
+    assert call(srv_ctx, "GET", url + "Binary%20001%20(2025).cbz")[0] == 404
+    assert call(srv_ctx, "GET", "/api/cover?path=../outside/x.cbz")[0] == 400
