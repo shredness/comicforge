@@ -61,7 +61,23 @@ const TASKS = {
     hint: "Run per publisher folder. Confident matches are tagged in bulk; the rest get a Resolve button. Pin whole folders before fixing files one by one.",
     desc: "Matches each .cbz to the local ComicVine database and writes its ComicInfo.xml. Anything ambiguous is listed, never guessed.",
     warn: "Applying rewrites each tagged .cbz. Large issues need free scratch space." },
+  "bulk-edit": { title: "Bulk edit a folder", writes: true, short: "Same details for every file in one folder.",
+    hint: "For books no database knows. Type the shared details once and read number and title from the file names. Only the chosen folder, not its subfolders.",
+    desc: "Writes the same ComicInfo.xml details into every .cbz directly in the chosen folder (subfolders are left alone). A name pattern can fill in each file's number and title.",
+    warn: "Applying rewrites each changed .cbz. Run a dry run first and check the numbers and titles." },
 };
+const BULK_FIELDS = [["Series", "Series"], ["Count", "Issue count"], ["Year", "Year"], ["Volume", "Volume"], ["Publisher", "Publisher"],
+                     ["Writer", "Writer"], ["Penciller", "Penciller"], ["Inker", "Inker"], ["Genre", "Genre"]];
+function bulkForm() {
+  const field = (label, attrs, cls) => el("label", { class: cls || "" }, el("span", {}, label), el("input", { autocomplete: "off", spellcheck: "false", ...attrs }));
+  return [
+    el("div", { class: "bulk" }, ...BULK_FIELDS.map(([tag, label]) => field(label, { "data-field": tag })),
+      field("File name pattern (optional)", { id: "pattern", placeholder: "{*} - {number} - {title} (REMIX){*}" }, "wide"),
+      field("Renumber (optional)", { id: "numbermap", placeholder: "M=12, S=13, X=14" }, "wide")),
+    el("div", { class: "muted small" }, "Blank fields are left as they are. In the pattern, {number}, {title}, {series}, {volume} and {year} are read from each name (without .cbz); {*} skips any text. Files that do not fit are not touched."),
+    el("label", {}, el("input", { type: "checkbox", "data-opt": "fill_blank" }), el("span", {}, "Only fill empty fields, never replace existing values")),
+  ];
+}
 const OPTS = {
   "convert": [["keep_original", "Keep the original .cbr after converting"]],
   "tag-library": [["retag", "Also rewrite files that already have ComicInfo.xml"],
@@ -98,8 +114,9 @@ function renderForm() {
     o.append(el("label", {}, el("input", { type: "checkbox", "data-opt": key }), el("span", {}, label)));
   }
   if (kind === "tag-library") o.append(el("label", {}, el("span", {}, "Only the first"), el("input", { id: "limit", size: 5, inputmode: "numeric", placeholder: "all" }), el("span", {}, "files")));
+  if (kind === "bulk-edit") o.append(...bulkForm());
   $("apply").checked = false; $("startmsg").textContent = "";
-  syncApplyUI();
+  syncApplyUI(); runsOn();
 }
 function syncApplyUI() {
   const kind = state.kind, on = $("apply").checked, sync = kind === "sync-comicvine";
@@ -154,8 +171,15 @@ async function browse(path) {
   const f = $("dirfilter"); f.value = ""; f.disabled = !d.dirs.length;
   f.placeholder = d.dirs.length ? "Filter " + d.dirs.length + " folder" + (d.dirs.length === 1 ? "" : "s") : "No subfolders";
   ul.scrollTop = 0;
-  const here = d.comics ? d.comics + " comic file" + (d.comics === 1 ? "" : "s") + " directly here, " : "";
-  $("comiccount").replaceChildren(el("b", {}, "Runs on /" + d.path), el("span", {}, " " + (here ? "(" + here + "plus every subfolder)" : "and every subfolder")));
+  state.comics = d.comics;
+  runsOn();
+}
+function runsOn() {
+  if (state.comics === undefined) return;
+  const n = state.comics, count = n + " comic file" + (n === 1 ? "" : "s") + " directly here";
+  const scope = state.kind === "bulk-edit" ? "(" + count + "; subfolders are not included)"
+    : n ? "(" + count + ", plus every subfolder)" : "and every subfolder";
+  $("comiccount").replaceChildren(el("b", {}, "Runs on /" + state.path), el("span", {}, " " + scope));
 }
 
 // Narrows the list only; the task still runs on the current folder. Every typed word must appear in the name.
@@ -191,9 +215,13 @@ async function start() {
   if (kind === "sync-comicvine") params.check = !apply && !params.force;
   else { params.path = state.path; params.run = apply; }
   if (kind === "tag-library" && $("limit") && $("limit").value) params.limit = $("limit").value;
+  if (kind === "bulk-edit") {
+    params.fields = Object.fromEntries([...document.querySelectorAll("[data-field]")].map((i) => [i.dataset.field, i.value]));
+    params.pattern = $("pattern").value; params.number_map = $("numbermap").value;
+  }
   if (apply && kind !== "sync-comicvine") {
-    const what = { "convert": "convert and delete the original .cbr files", "fix-names": "rename files", "tag-library": "rewrite .cbz files" }[kind];
-    if (what && !confirm("This will " + what + " under /" + state.path + ". Continue?")) return;
+    const what = { "convert": "convert and delete the original .cbr files", "fix-names": "rename files", "tag-library": "rewrite .cbz files", "bulk-edit": "rewrite .cbz files" }[kind];
+    if (what && !confirm("This will " + what + (kind === "bulk-edit" ? " directly in /" : " under /") + state.path + ". Continue?")) return;
   }
   $("startmsg").textContent = "";
   try { watch((await api("POST", "/api/jobs", { kind, params })).id); }
@@ -209,7 +237,7 @@ function tone(status) {
   if (/unreadable/.test(s)) return "bad";
   if (/salvag/.test(s)) return "warn";
   if (s === "untagged") return "warn";
-  if (/tagged|converted|renamed|done|high|skipped/.test(s)) return "good";
+  if (/tagged|converted|renamed|edited|unchanged|done|high|skipped/.test(s)) return "good";
   return "";
 }
 
@@ -223,7 +251,7 @@ function watch(id) {
 function appendLog(lines) {
   const log = $("log");
   const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 24;
-  for (const line of lines) log.append(el("div", { class: "line " + (/^(error|failed)/i.test(line) ? "bad" : /^tagged|^converted|^renamed/.test(line) ? "good" : /^would/.test(line) ? "plan" : /^(ambiguous|no-|volume-|hint-|unparsed|cancelled|needs)/.test(line) ? "warn" : "") }, line));
+  for (const line of lines) log.append(el("div", { class: "line " + (/^(error|failed)/i.test(line) ? "bad" : /^tagged|^converted|^renamed|^edited/.test(line) ? "good" : /^would/.test(line) ? "plan" : /^(ambiguous|no-|volume-|hint-|unparsed|cancelled|needs)/.test(line) ? "warn" : "") }, line));
   while (log.childElementCount > 5000) log.firstElementChild.remove();
   if (stick) log.scrollTop = log.scrollHeight;
 }
@@ -296,7 +324,7 @@ async function loadRows() {
   const check = d.rows.length && "tagged_by" in d.rows[0];
   let cols = tag ? ["status", "path", "series", "number", "year", "cv_series", "source", "detail"]
     : check ? ["status", "path", "tagged_by", "tagged_series", "series_id", "series", "number", "year", "name", "detail"]
-    : ["status", "path", "series", "number", "year", "detail"];
+    : ["status", "path", "series", "number", "title", "year", "detail"];
   cols = cols.filter((c) => c === "status" || c === "path" || d.rows.some((r) => r[c] !== undefined && r[c] !== ""));
   $("thead").replaceChildren(el("tr", {}, ...cols.map((c) => el("th", {}, ({ cv_series: "matched series", tagged_by: "tagged by", tagged_series: "tagged as", series_id: "folder pin", name: "name reads", series: check ? "name: series" : "series" })[c] || c)), tag || check ? el("th", {}, "") : null));
   state.rows = d.rows;

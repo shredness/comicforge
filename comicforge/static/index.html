@@ -31,6 +31,7 @@
     <li><b>Convert to CBZ</b> on the whole library. If it reports failures, run step 2 again and convert once more.</li>
     <li><b>Check comics</b> on the whole library. It shows how many files are untagged, which archives are broken, and where cvinfo files sit.</li>
     <li><b>Tag from ComicVine</b>, one publisher folder at a time. Dry-run the first few and skim the matched series column; once it looks right, go straight to Apply.</li>
+    <li><b>Bulk edit a folder</b>, for books no database knows: type the shared details once, give a name pattern for number and title, dry-run, then apply.</li>
   </ol>
   <p>Then fix what is left from the results list, biggest wins first.</p>
 
@@ -59,7 +60,7 @@
 
   <h3>Good to know</h3>
   <ul>
-    <li>Every task runs on the chosen folder and everything inside it.</li>
+    <li>Every task runs on the chosen folder and everything inside it, except Bulk edit, which stays in that one folder.</li>
     <li>One job runs at a time; Cancel stops it between files. Recent jobs keeps the last 60.</li>
     <li>Metron needs a token and is slow (about 10 files a minute), so it is a fallback, not the main source.</li>
     <li>Damaged archives that still give up every page are converted as <b>salvaged</b>; the original is kept as <code>.cbr.orig</code> until you delete it.</li>

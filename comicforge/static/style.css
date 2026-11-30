@@ -76,6 +76,10 @@ main { display: grid; gap: 1.1rem; min-width: 0; }
 .dirs li:last-child { border-bottom: 0; } .dirs li:hover { background: var(--raised); color: var(--cyan); }
 .dirs li.up { color: var(--muted); }
 .dirs li[hidden] { display: none; }
+.bulk { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .6rem; width: 100%; }
+.opts .bulk label { display: grid; gap: .25rem; align-items: start; }
+.opts .bulk input:not([type]) { width: 100%; }
+.bulk .wide { grid-column: 1 / -1; }
 .pathhead .dirfilter { margin-left: auto; align-self: center; width: min(18rem, 100%); font-size: .84rem; }
 .dirfilter:disabled { opacity: .5; }
 #comiccount b { color: var(--text); font-family: var(--mono); font-weight: 500; font-size: .82rem; }

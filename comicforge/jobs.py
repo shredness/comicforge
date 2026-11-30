@@ -11,9 +11,9 @@ import threading
 import time
 import traceback
 
-from . import config, convert, cvdb, metron, parse, tagging
+from . import bulk, config, convert, cvdb, metron, parse, tagging
 
-KINDS = ("sync-comicvine", "parse", "fix-names", "convert", "tag-library")
+KINDS = ("sync-comicvine", "parse", "fix-names", "convert", "tag-library", "bulk-edit")
 KEEP = 60                       # job records kept on disk
 MAX_LOG_LINES = 20000
 
@@ -146,6 +146,13 @@ class Manager:
         if kind != "sync-comicvine":
             rel = self.relative(self.resolve(params.get("path", "")))
             params["path"] = "" if rel == "." else rel
+        if kind == "bulk-edit":
+            if not os.path.isdir(self.resolve(params["path"])):
+                raise BadRequest("bulk edit needs a folder")
+            try:
+                bulk.prepare(params)
+            except ValueError as e:
+                raise BadRequest(str(e)) from None
         with self._lock:
             if self._active is not None:
                 raise Busy(f"job {self._active.id} ({self._active.kind}) is still running")
@@ -233,6 +240,15 @@ class Manager:
         job.rows = [{"status": r.status, "path": self.relative(r.path), "detail": r.detail} for r in results]
         job.summary = _counts(job.rows)
         job.summary["had_failures"] = job.summary.get("failed", 0) > 0
+
+    def _do_bulk_edit(self, job):
+        rows = bulk.edit_folder(self._target(job), job.params, run=bool(job.params.get("run")),
+                                scratch=self.scratch, cancelled=job.cancelled, log=job.log)
+        job.rows = self._rebase(job, rows)
+        job.summary = _counts(job.rows)
+        job.summary["had_failures"] = job.summary.get("failed", 0) > 0
+        if not rows:
+            job.log("no .cbz files directly in this folder (subfolders are not included)")
 
     def _do_tag_library(self, job):
         conn = cvdb.connect()
