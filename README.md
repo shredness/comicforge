@@ -51,6 +51,8 @@ The container is hardened: non-root (`99:100`, OMV `nobody:users`), read-only ro
 
 Security: the UI can change and delete files, so it will not start without `COMICFORGE_UI_PASSWORD` (or `_FILE`). `COMICFORGE_UI_ALLOW_NO_AUTH=1` overrides that for a trusted loopback only. It uses HTTP Basic auth over plain HTTP, so keep the published port on loopback or a trusted LAN address, or put it behind a TLS reverse proxy, and do not expose it to the internet. State-changing requests need an `X-Requested-With` header and a same-origin `Origin`, every path is resolved inside the library root (symlinks included), and file names are only ever displayed as text. `/healthz` is the one unauthenticated endpoint.
 
+Each folder in the picker shows its untagged count, subfolders included, such as `(12)`; a tick means everything in it is tagged. Counts refresh after each fix and job. The first pass reads the whole library in the background; later passes reopen only changed files.
+
 ### Bulk edit a folder
 
 For books no database knows. Choose the folder, fill in the shared details (series,

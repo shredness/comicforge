@@ -93,6 +93,14 @@ def has_comicinfo(cbz):
         return False
 
 
+def has_comicinfo_safe(cbz):
+    """has_comicinfo for a whole-library walk: any unreadable archive is simply untagged."""
+    try:
+        return has_comicinfo(cbz)
+    except Exception:  # noqa: BLE001 - e.g. an unsupported or corrupt zip directory
+        return False
+
+
 def merge_fields(existing, fields, overwrite=True, clear=()):
     """The ComicInfo that writing would produce (without PageCount)."""
     merged = dict(existing)
