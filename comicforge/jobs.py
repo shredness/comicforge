@@ -11,7 +11,7 @@ import threading
 import time
 import traceback
 
-from . import bulk, config, convert, cvdb, metron, parse, tagging
+from . import bulk, config, convert, cvdb, metron, parse, tagging, untagged
 
 KINDS = ("sync-comicvine", "parse", "fix-names", "convert", "tag-library", "bulk-edit")
 KEEP = 60                       # job records kept on disk
@@ -56,6 +56,7 @@ class Manager:
         self.dir = os.path.join(state_dir or config.state_dir(), "jobs")
         os.makedirs(self.dir, exist_ok=True)
         self.scratch = scratch
+        self.untagged = untagged.Index(self.root, state_dir or config.state_dir())
         self._lock = threading.Lock()
         self._jobs = {}
         self._active = None
@@ -177,6 +178,7 @@ class Manager:
             job.log(config.redact(traceback.format_exc(limit=3)))
         finally:
             job.ended = _now()
+            self.untagged.invalidate()
             try:
                 self._save(job, final)
                 job.status = final

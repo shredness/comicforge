@@ -157,6 +157,8 @@ def make_handler(manager, password, library):
                     return self._rows(parts[1], q)
                 if parts == ["browse"]:
                     return self._browse(q.get("path", ""))
+                if parts == ["untagged"]:
+                    return self._untagged(q.get("path", ""))
                 if parts == ["search"]:
                     return self._search(q)
                 if parts == ["issues"]:
@@ -228,6 +230,11 @@ def make_handler(manager, password, library):
             return {"path": "" if rel == "." else rel,
                     "parent": None if full == manager.root else ("" if os.path.dirname(rel) in ("", ".") else os.path.dirname(rel)),
                     "dirs": sorted(dirs, key=str.lower), "comics": comics}
+
+        def _untagged(self, rel):
+            d = self._browse(rel)
+            return dict(manager.untagged.counts(d["path"], d["dirs"]), path=d["path"],
+                        job=bool(manager.active()))
 
         def _search(self, q):
             series = (q.get("series") or "").strip()
@@ -327,6 +334,7 @@ def make_handler(manager, password, library):
                 merged = comicinfo.preview_comicinfo(full, to_set, to_clear)
             out = {"wrote": write, "fields": merged}
             if write:
+                manager.untagged.invalidate()
                 out["marked"] = manager.mark_resolved(body.get("job_id"), manager.relative(full), "edited by hand")
             return out
 
@@ -359,6 +367,7 @@ def make_handler(manager, password, library):
             out = {"status": res["status"], "wrote": bool(write and res["status"] == "matched"),
                    "detail": res.get("detail", "")}
             if out["wrote"]:
+                manager.untagged.invalidate()
                 f = res["fields"]
                 how = f"tagged as {f.get('Series', '')} #{f.get('Number', '')}".strip() + f" ({source})"
                 out["marked"] = manager.mark_resolved(body.get("job_id"), manager.relative(full), how)

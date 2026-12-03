@@ -55,6 +55,9 @@
     <dt>needs-convert / unreadable</dt><dd>still a .cbr, or a broken archive</dd>
   </dl>
 
+  <h3>Untagged counts</h3>
+  <p>The number beside a folder, such as <b>(12)</b>, is how many comics in it and its subfolders still have no ComicInfo.xml, including any not yet converted. It drops as files are tagged and becomes a tick when none are left.</p>
+
   <h3>Folder pins (cvinfo)</h3>
   <p>A cvinfo or series.json pins its own folder and its year or volume subfolders (2015/, Vol 2/). It never reaches through a named subfolder, so a cvinfo in Batman/ does not touch Batman/Detective Comics/, and nothing in an underscore folder (publisher, creator, ___Misc) is ever pinned. Pins made in comicforge are trusted even when file names differ from the series name; ones left by other tools are not. Check comics shows which applies to each file.</p>
 
@@ -81,6 +84,7 @@
           <input id="dirfilter" class="dirfilter" type="search" placeholder="Filter folders" aria-label="Filter folders" aria-controls="dirs" autocomplete="off" spellcheck="false"></div>
         <ul id="dirs" class="dirs" aria-label="Subfolders"></ul>
         <div id="comiccount" class="muted small"></div>
+        <div id="countnote" class="muted small" role="status"></div>
       </div>
 
       <div id="opts" class="opts"></div>

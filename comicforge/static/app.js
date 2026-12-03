@@ -169,20 +169,54 @@ async function browse(path) {
   }
   const ul = $("dirs"); ul.replaceChildren();
   if (d.parent !== null) ul.append(el("li", { class: "up", onclick: () => browse(d.parent) }, "..  up one level"));
-  for (const name of d.dirs) ul.append(el("li", { class: "sub", onclick: () => browse((d.path ? d.path + "/" : "") + name) }, name));
+  for (const name of d.dirs) ul.append(el("li", { class: "sub", "data-name": name, onclick: () => browse((d.path ? d.path + "/" : "") + name) },
+    el("span", { class: "name" }, name), el("span", { class: "count" })));
   if (!d.dirs.length && d.parent === null) ul.append(el("li", { class: "up" }, "No folders here"));
   const f = $("dirfilter"); f.value = ""; f.disabled = !d.dirs.length;
   f.placeholder = d.dirs.length ? "Filter " + d.dirs.length + " folder" + (d.dirs.length === 1 ? "" : "s") : "No subfolders";
   ul.scrollTop = 0;
-  state.comics = d.comics;
+  state.comics = d.comics; state.untagged = null;
   runsOn();
+  refreshUntagged();
+}
+
+// ---- untagged counts -----------------------------------------------------------
+// "(12)" beside a folder is its untagged files, subfolders included; a tick means none left.
+let countTimer = null, countSeq = 0;
+function setCount(node, c) {
+  const [left, all] = c || [0, 0];
+  node.textContent = !all ? "" : left ? "(" + left + ")" : "\u2713";
+  node.className = "count" + (!all ? "" : left ? " left" : " clear");
+  node.title = !all ? "" : left ? left + " of " + all + " files untagged" : "all " + all + " files tagged";
+}
+async function refreshUntagged() {
+  clearTimeout(countTimer);
+  const seq = ++countSeq, path = state.path;
+  let wait = 15000;
+  try {
+    const d = await api("GET", "/api/untagged?path=" + encodeURIComponent(path));
+    if (seq !== countSeq || path !== state.path) return;
+    if (d.here) {
+      for (const li of $("dirs").querySelectorAll("li.sub")) if (d.dirs[li.dataset.name]) setCount(li.querySelector(".count"), d.dirs[li.dataset.name]);
+      state.untagged = d.here;
+      runsOn();
+    }
+    $("countnote").textContent = !d.scanning ? "" : d.here ? "Updating counts..." : "Counting untagged files (the first pass reads the whole library)...";
+    if (d.scanning) wait = 1500; else if (d.job) wait = 5000;
+  } catch (e) {
+    if (seq !== countSeq) return;
+    $("countnote").textContent = "Counts unavailable: " + e.message;
+  }
+  countTimer = setTimeout(refreshUntagged, wait);
 }
 function runsOn() {
   if (state.comics === undefined) return;
   const n = state.comics, count = n + " comic file" + (n === 1 ? "" : "s") + " directly here";
   const scope = state.kind === "bulk-edit" ? "(" + count + "; subfolders are not included)"
     : n ? "(" + count + ", plus every subfolder)" : "and every subfolder";
-  $("comiccount").replaceChildren(el("b", {}, "Runs on /" + state.path), el("span", {}, " " + scope));
+  const u = state.untagged;
+  const left = u && u[1] ? el("span", { class: "count " + (u[0] ? "left" : "clear") }, u[0] ? " \u00b7 " + u[0] + " of " + u[1] + " untagged" : " \u00b7 all " + u[1] + " tagged") : null;
+  $("comiccount").replaceChildren(el("b", {}, "Runs on /" + state.path), el("span", {}, " " + scope), ...(left ? [left] : []));
 }
 
 // Narrows the list only; the task still runs on the current folder. Every typed word must appear in the name.
@@ -190,7 +224,7 @@ function filterDirs() {
   const words = $("dirfilter").value.toLowerCase().split(/\s+/).filter(Boolean), ul = $("dirs");
   let shown = 0;
   for (const li of ul.querySelectorAll("li.sub")) {
-    const name = li.textContent.toLowerCase();
+    const name = li.dataset.name.toLowerCase();
     li.hidden = !words.every((w) => name.includes(w));
     if (!li.hidden) shown += 1;
   }
@@ -309,7 +343,7 @@ async function poll() {
   state.preview = canApply(j) ? j : null; $("applyrow").hidden = !state.preview;
   if (j.status === "running" || j.status === "queued") { timer = setTimeout(poll, 1000); }
   else {
-    refreshHistory(); refreshStatus();
+    refreshHistory(); refreshStatus(); refreshUntagged();
     if (state.returnTo && j.params.resolve_in === state.returnTo) {
       const back = state.returnTo, tagged = (j.summary && j.summary.tagged) || 0;
       const left = countsText(Object.fromEntries(Object.entries(j.summary || {}).filter(([k]) => !["tagged", "skipped-has-comicinfo"].includes(k))));
@@ -499,6 +533,7 @@ async function rcall(kind) {
     const f = d.fields, keys = ["Series", "Number", "Title", "Publisher", "Year", "Writer", "Notes"];
     $("rout").textContent = (d.wrote ? "Written to the file.\n" : "Preview. Nothing written yet.\n") + keys.filter((k) => f[k] !== undefined).map((k) => k + ": " + f[k]).join("\n");
     $("rapply").disabled = !!d.wrote;
+    if (d.wrote) refreshUntagged();
     if (d.wrote) await advance("Tagged " + $("rfile").textContent.split("/").pop() + ".");
   } catch (e) { $("rout").textContent = e.message; }
 }
@@ -553,7 +588,7 @@ async function mcall(run) {
     $("mout").textContent = (d.wrote ? "Saved to the file.\n" : "Preview. Nothing written yet.\n") +
       Object.keys(f).filter((k) => k !== "PageCount").map((k) => k + ": " + f[k]).join("\n");
     $("msave").disabled = d.wrote;
-    if (d.wrote) { mOriginal = f; await advance("Saved " + $("rfile").textContent.split("/").pop() + "."); }
+    if (d.wrote) { mOriginal = f; refreshUntagged(); await advance("Saved " + $("rfile").textContent.split("/").pop() + "."); }
   } catch (e) { $("mout").textContent = e.message; $("msave").disabled = true; }
 }
 
